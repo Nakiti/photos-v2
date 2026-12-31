@@ -115,15 +115,15 @@ export async function updateGallery(req: Request, res: Response) {
 
 /**
  * GET /api/v1/galleries/:galleryId/share-link
- * Generate a Branch.io deep link for sharing a gallery.
+ * Get the invite link and join code for sharing a gallery (members only).
  */
 export async function getShareLink(req: Request, res: Response) {
   const userId = (req as any).user?.id as string | undefined;
   if (!userId) return res.status(401).json({ message: 'Unauthorized' });
   const { galleryId } = req.params as { galleryId: string };
   try {
-    const shareLink = await galleriesService.createGalleryShareLink(userId, galleryId);
-    return res.status(200).json({ shareLink });
+    const invite = await galleriesService.createGalleryShareLink(userId, galleryId);
+    return res.status(200).json(invite);
   } catch (e: any) {
     if (e?.message?.includes('not found')) return res.status(404).json({ message: e.message });
     return res.status(500).json({ message: 'Failed to generate share link' });
@@ -252,6 +252,7 @@ export async function searchGalleries(req: Request, res: Response) {
         errors: error.flatten().fieldErrors,
       });
     }
+    log.error({ err: error }, 'search galleries failed');
     return res.status(500).json({ message: 'Failed to search galleries' });
   }
 }
