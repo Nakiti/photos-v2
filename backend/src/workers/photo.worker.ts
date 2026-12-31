@@ -3,6 +3,7 @@ import * as Sentry from '@sentry/node';
 import { PrismaClient } from '@prisma/client';
 import { redisConnection, redis } from '../../libs/redis.js';
 import { sendPushNotifications, createNotificationRecord } from '../api/notifications/notifications.service.js';
+import { deletePhotoFiles } from '../api/galleries/photos/photoFiles.service.js';
 import { createLogger } from '../../libs/logger.js';
 
 const log = createLogger('worker');
@@ -110,6 +111,13 @@ export const worker = new Worker('photo-notifications', async (job) => {
         { galleryName: galleryName || 'the gallery', previewText: photoText },
       );
     }
+    return;
+  }
+
+  if (job.name === 'delete-photo-files') {
+    const { photoId, galleryId, keys } = job.data;
+    const deleted = await deletePhotoFiles(galleryId, keys);
+    log.info({ photoId, galleryId, count: deleted.length }, 'deleted photo files');
     return;
   }
 

@@ -12,6 +12,7 @@ import { UpdateGalleryRequest } from '../types/gallery.types';
 import { fetchPhotoIdsForSync, fetchPhotos, fetchDeletedPhotoIds, deletePhoto, getLikedPhotoIds } from '../services/api/photos.service';
 import { getRateLimitState } from '../services/api/gallery.service';
 import { syncPhotos, reconcileDeletedPhotos, reconcileDeletedPhotosSince, syncLikedStatus } from '../services/sync/photos.sync';
+import { discardUnsyncedPhoto } from '../services/localPhoto.service';
 import Photo from '../db/models/Photo';
 import { CreateGalleryRequest } from '../services/api/gallery.service';
 
@@ -445,8 +446,11 @@ export const useDeletePhoto = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ galleryId, photoId }: { galleryId: string; photoId: string }) =>
-      deletePhoto(galleryId, photoId),
+    mutationFn: async ({ galleryId, photoId }: { galleryId: string; photoId: string }) => {
+      // Photos that never reached the server only have a temporary local ID.
+      if (await discardUnsyncedPhoto(database, photoId)) return;
+      await deletePhoto(galleryId, photoId);
+    },
     onSuccess: async (_, { galleryId, photoId }) => {
       await database.write(async () => {
         try {

@@ -10,6 +10,7 @@ import PhotoModel from "../../../db/models/Photo";
 import { useGalleryTags } from "../../../hooks/useGalleryTagData";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getPhotoLikeStatus, likePhoto, unlikePhoto } from "../../../services/api/photos.service";
+import { PhotoUploadingError } from "../../../services/localPhoto.service";
 import { useAuth } from "../../../hooks/useAuth";
 import SingleImageHeader from "../../gallery/components/SingleImageHeader";
 import SingleImageBottomBar from "../../gallery/components/SingleImageBottomBar";
@@ -53,6 +54,7 @@ const SingleImageScreen = () => {
         thumbnailUri: p.thumbnailUri || p.localThumbnailUri || "",
         createdAt: p.createdAt,
         uploaderId: p.uploaderId,
+        status: p.status,
       }))
       .filter((x) => !!x.uri);
   }, [photos]);
@@ -153,7 +155,9 @@ const SingleImageScreen = () => {
     if (!currentUser || !gallery) { setCanDelete(false); return; }
     const isUploader = current?.uploaderId === currentUser.id;
     const isOwner = gallery.ownerId === currentUser.id;
-    if (isUploader || isOwner) { setCanDelete(true); return; }
+    // Unsynced photos only exist on this device, so the gallery setting doesn't apply.
+    const authorsCanDelete = gallery.deletePermission !== 'ADMIN' || current?.status !== 'synced';
+    if (isOwner || (isUploader && authorsCanDelete)) { setCanDelete(true); return; }
     let cancelled = false;
     database.collections.get<MembershipModel>('memberships')
       .query(Q.where('gallery_id', galleryId), Q.where('user_id', currentUser.id))
@@ -161,7 +165,7 @@ const SingleImageScreen = () => {
       .then(([m]) => { if (!cancelled) setCanDelete(m?.role === 'ADMIN'); })
       .catch(() => { if (!cancelled) setCanDelete(false); });
     return () => { cancelled = true; };
-  }, [current?.uploaderId, gallery?.ownerId, currentUser?.id, galleryId, database]);
+  }, [current?.uploaderId, current?.status, gallery, gallery?.ownerId, gallery?.deletePermission, currentUser, galleryId, database]);
 
   const handleDelete = () => {
     if (!currentPhotoId) return;
@@ -176,7 +180,17 @@ const SingleImageScreen = () => {
           onPress: () => {
             deleteMutation.mutate(
               { galleryId, photoId: currentPhotoId },
-              { onSuccess: () => { if (items.length <= 1) navigation.goBack(); } },
+              {
+                onSuccess: () => { if (items.length <= 1) navigation.goBack(); },
+                onError: (error) => {
+                  Alert.alert(
+                    'Could not delete photo',
+                    error instanceof PhotoUploadingError
+                      ? 'This photo is still uploading. Try again once it finishes.'
+                      : 'Please try again.',
+                  );
+                },
+              },
             );
           },
         },
