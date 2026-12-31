@@ -18,6 +18,9 @@ vi.mock('@prisma/client', () => {
     communityMembership: {
       findMany: vi.fn(),
     },
+    userBlock: {
+      findMany: vi.fn(async () => []),
+    },
     $transaction: vi.fn(),
     $queryRaw: vi.fn(),
     $connect: vi.fn(),
@@ -153,7 +156,7 @@ describe('gallery lock', () => {
     ['joinGallery', () => joinGallery('gallery-1', 'user-1')],
     ['removeMember', () => removeMember('gallery-1', 'user-1')],
     ['leaveGallery', () => leaveGallery('gallery-1', 'user-1')],
-    ['addCommunityMembersToGallery', () => addCommunityMembersToGallery('gallery-1', 'community-1')],
+    ['addCommunityMembersToGallery', () => addCommunityMembersToGallery('gallery-1', 'community-1', 'owner-1')],
   ])('%s locks the gallery before touching memberships', async (_name, run) => {
     const order: string[] = [];
     mockDb.$queryRaw.mockImplementation(async (sql: string[]) => { order.push(sql.join('?')); });
