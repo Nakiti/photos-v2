@@ -1,7 +1,9 @@
 // src/api/users/user.routes.ts
 import { Router } from 'express';
 import { isAuthenticated } from '../../middleware/auth.middleware.js';
-import { addDeviceToken, removeDeviceToken, getMyProfile, requestAvatarUpload, updateMyProfile, searchUsers } from './users.controller.js';
+import { authRateLimit } from '../../middleware/authRateLimit.middleware.js';
+import { addDeviceToken, deleteMyAccount, removeDeviceToken, getMyProfile, requestAvatarUpload, updateMyProfile, searchUsers } from './users.controller.js';
+import { blockUser, getMyBlocks, unblockUser } from './blocks/blocks.controller.js';
 
 const router = Router();
 
@@ -30,6 +32,14 @@ router.get('/me', isAuthenticated, getMyProfile);
 router.put('/me', isAuthenticated, updateMyProfile);
 
 /**
+ * @route DELETE /api/v1/users/me
+ * @summary Permanently delete the current authenticated user's account
+ * @body password - The user's current password
+ * @access Private
+ */
+router.delete('/me', isAuthenticated, authRateLimit('delete-account'), deleteMyAccount);
+
+/**
  * @route POST /api/v1/users/me/devices
  * @summary Register a device token for push notifications
  * @access Private
@@ -49,6 +59,27 @@ router.delete('/me/devices', isAuthenticated, removeDeviceToken);
  * @access Private
  */
 router.post('/me/avatar/presign', isAuthenticated, requestAvatarUpload)
+
+/**
+ * @route GET /api/v1/users/me/blocks
+ * @summary List the users the current user has blocked
+ * @access Private
+ */
+router.get('/me/blocks', isAuthenticated, getMyBlocks);
+
+/**
+ * @route POST /api/v1/users/:userId/block
+ * @summary Block a user
+ * @access Private
+ */
+router.post('/:userId/block', isAuthenticated, blockUser);
+
+/**
+ * @route DELETE /api/v1/users/:userId/block
+ * @summary Unblock a user
+ * @access Private
+ */
+router.delete('/:userId/block', isAuthenticated, unblockUser);
 
 export default router;
 

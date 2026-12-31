@@ -12,15 +12,18 @@ type CachedUser = { id: string; email: string };
 // Short-TTL in-process cache for the per-request user lookup. Every authenticated
 // request otherwise hits the DB just to resolve { id, email } from the token's
 // userId; under load that is a lot of identical point reads. We cache the
-// positive result for a few seconds. Trade-off: a user deleted mid-window stays
-// authenticated until the entry expires (TTL kept small to bound that). The cache
-// is per-process and not shared across instances — that's fine for this purpose.
+// positive result for a few seconds. Account deletion drops the entry on every
+// instance (see disconnectUser in socket.manager.ts); if that message is lost, the
+// small TTL bounds how long the user stays authenticated.
 const USER_CACHE_TTL_MS =
   (Number(process.env.JWT_USER_CACHE_TTL_SECONDS) || 30) * 1000;
 
 const userCache = new Map<string, { user: CachedUser; expiresAt: number }>();
+// Goes up on every invalidation, so a lookup that started before one isn't cached after it.
+let invalidations = 0;
 
-async function resolveUser(userId: string): Promise<CachedUser | null> {
+/** The user a token belongs to, or null if the account no longer exists. */
+export async function resolveUser(userId: string): Promise<CachedUser | null> {
   const now = Date.now();
   const cached = userCache.get(userId);
   if (cached && cached.expiresAt > now) {
@@ -31,6 +34,7 @@ async function resolveUser(userId: string): Promise<CachedUser | null> {
     userCache.delete(userId);
   }
 
+  const invalidationsBefore = invalidations;
   const user = await prisma.user.findUnique({
     where: { id: userId },
     // Select only necessary fields
@@ -39,7 +43,7 @@ async function resolveUser(userId: string): Promise<CachedUser | null> {
 
   // Cache positives only; negative results (deleted/unknown user) are not cached
   // so a recreated/restored account isn't shadowed by a "not found" entry.
-  if (user) {
+  if (user && invalidations === invalidationsBefore) {
     userCache.set(userId, { user, expiresAt: now + USER_CACHE_TTL_MS });
   }
   return user;
@@ -76,6 +80,7 @@ const strategy = new JwtStrategy(jwtOptions, async (payload, done) => {
  * masked by the short cache window.
  */
 export function invalidateUserCache(userId: string): void {
+  invalidations++;
   userCache.delete(userId);
 }
 

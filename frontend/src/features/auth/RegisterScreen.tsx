@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, SafeAreaView, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, StyleSheet, SafeAreaView, KeyboardAvoidingView, Linking, Platform } from 'react-native';
 import { TextInput, Button, Text, useTheme } from 'react-native-paper';
 import { useAuth } from '../../hooks/useAuth';
 import { useNavigation } from '@react-navigation/native';
+import { PRIVACY_URL, TERMS_URL } from '../../constants/links';
 
 const RegisterScreen = () => {
   const theme = useTheme();
@@ -148,6 +149,14 @@ const RegisterScreen = () => {
               Create account
             </Button>
 
+            <Text variant="bodySmall" style={styles.legal}>
+              By creating an account you agree to our{' '}
+              <Text style={styles.link} accessibilityRole="link" onPress={() => Linking.openURL(TERMS_URL)}>Terms</Text>
+              {' '}and{' '}
+              <Text style={styles.link} accessibilityRole="link" onPress={() => Linking.openURL(PRIVACY_URL)}>Privacy Policy</Text>
+              . We do not tolerate objectionable content or abusive users.
+            </Text>
+
             <Button
               mode="text"
               onPress={() => navigation.goBack()}
@@ -203,6 +212,14 @@ const styles = StyleSheet.create({
   },
   submitContent: {
     height: 48,
+  },
+  legal: {
+    marginTop: 8,
+    textAlign: 'center',
+    opacity: 0.7,
+  },
+  link: {
+    textDecorationLine: 'underline',
   },
   secondaryAction: {
     marginTop: 2,

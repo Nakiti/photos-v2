@@ -14,6 +14,7 @@ import { getRateLimitState } from '../services/api/gallery.service';
 import { discardUnsyncedPhoto } from '../services/localPhoto.service';
 import { syncGalleryPhotos } from '../services/sync/galleryPhotos.sync';
 import { observeRecord } from '../db/observeRecord';
+import { useWithoutBlockedPhotos } from './useBlockedUsers';
 import Photo from '../db/models/Photo';
 import { CreateGalleryRequest } from '../services/api/gallery.service';
 
@@ -109,7 +110,8 @@ export const useLocalGallery = (
 ) => {
   const database = useDatabase();
   const [gallery, setGallery] = useState<Gallery | null>(null);
-  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [allPhotos, setPhotos] = useState<Photo[]>([]);
+  const photos = useWithoutBlockedPhotos(allPhotos);
   const selectedTagId = options?.tagId ?? null;
   const selectedUploaderId = options?.uploaderId ?? null;
   const likedOnly = options?.likedOnly ?? false;
@@ -159,7 +161,8 @@ export const useLocalGallery = (
 export const useGallery = (galleryId: string | null, options?: { tagId?: string | null; uploaderId?: string | null; likedOnly?: boolean }) => {
   const database = useDatabase();
   const [gallery, setGallery] = useState<Gallery | null>(null);
-  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [allPhotos, setPhotos] = useState<Photo[]>([]);
+  const photos = useWithoutBlockedPhotos(allPhotos);
   const selectedTagId = options?.tagId ?? null;
   const selectedUploaderId = options?.uploaderId ?? null;
   const likedOnly = options?.likedOnly ?? false;
@@ -251,7 +254,7 @@ export const useGallery = (galleryId: string | null, options?: { tagId?: string 
   return {
     gallery,
     photos,
-    isLoading: (metaQuery.isLoading && !gallery) || (photosQuery.isLoading && photos.length === 0),
+    isLoading: (metaQuery.isLoading && !gallery) || (photosQuery.isLoading && allPhotos.length === 0),
     isSyncing: metaQuery.isFetching || photosQuery.isFetching,
     isError: metaQuery.isError || photosQuery.isError,
     error: metaQuery.error ?? photosQuery.error,
@@ -270,49 +273,19 @@ export const useCreateGallery = () => {
   return useMutation({
     mutationFn: async ({ galleryData, imageUri }: CreateGalleryWithIconParams) => {
       
-      if (!imageUri) {
-        // --- Flow 1: No icon selected ---
-        const result = (await createGallery(galleryData as any)) as any;
-        // Server may return either `{ gallery }` or the gallery object directly.
-        return result?.gallery ?? result;
+      const result = (await createGallery(galleryData)) as any;
+      // Server may return either `{ gallery }` or the gallery object directly.
+      const gallery = result?.gallery ?? result;
+      if (!imageUri) return gallery;
+
+      // The gallery exists from here on, so a failed upload must not look like a
+      // failed creation: the user would try again and end up with two galleries.
+      try {
+        return await uploadNewGalleryIcon(gallery.id, imageUri);
+      } catch (e) {
+        console.error('Gallery icon upload failed (non-fatal):', e);
+        return { ...gallery, iconUploadFailed: true };
       }
-
-      // --- Flow 2: Icon is selected ---
-      const result = (await createGallery({
-        ...(galleryData as any),
-        wantsIconUpload: true,
-      } as any)) as any;
-
-      if (!result?.uploadInfo) {
-        // This should never happen if wantsIconUpload is true
-        throw new Error('Server did not return upload info.');
-      }
-
-      const { gallery, uploadInfo } = result as any;
-
-      // 2. Get the image blob from the device
-      const imageFetchResponse = await fetch(imageUri);
-      const blob = await imageFetchResponse.blob();
-      const imageType = blob.type || 'image/jpeg';
-
-      // 3. Upload the image directly to S3
-      const s3UploadResponse = await fetch(uploadInfo.presignedUrl, {
-        method: 'PUT',
-        body: blob,
-        headers: {
-          'Content-Type': imageType,
-        },
-      });
-
-      if (!s3UploadResponse.ok) {
-        throw new Error('Failed to upload image to S3.');
-      }
-
-      // 4. Success! Return the new gallery.
-      return {
-        ...gallery,
-        iconUrl: uploadInfo.finalUrl,
-      };
     },
 
     onSuccess: async (newGallery) => {

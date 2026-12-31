@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import {
   View,
@@ -12,11 +12,12 @@ import {
   Alert,
 } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
-import { useDeleteGallery, useGallery, useLocalGallery } from '../../../hooks/useGalleryData';
+import { useDeleteGallery, useGallery } from '../../../hooks/useGalleryData';
 import { useLeaveGallery, useMyMembership, useUpdateMyMembership } from '../../../hooks/useMembershipData';
 import { useAuth } from '../../../hooks/useAuth';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import FastImage from 'react-native-fast-image';
+import ReportModal from '../../../components/ReportModal';
 
 const ActionButton = ({ icon, label, onPress, isActive }: any) => (
   <TouchableOpacity style={styles.actionBtn} onPress={onPress} activeOpacity={0.6}>
@@ -69,6 +70,8 @@ const GalleryDetailsScreen = () => {
   const onRefresh = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: ['gallery', galleryId, 'meta'] });
   }, [queryClient, galleryId]);
+
+  const [isReporting, setIsReporting] = useState(false);
 
   const isOwner = gallery?.ownerId === user?.id;
 
@@ -127,6 +130,7 @@ const GalleryDetailsScreen = () => {
                 </View>
                 <Text style={styles.name}>{gallery.name}</Text>
                 <Text style={styles.meta}>Gallery</Text>
+                {!!gallery.description && <Text style={styles.description}>{gallery.description}</Text>}
               </View>
 
               {/* Actions */}
@@ -188,6 +192,12 @@ const GalleryDetailsScreen = () => {
                       />
                     </>
                   ) : (
+                    <>
+                    <ListRow
+                      icon="flag-outline"
+                      label="Report Gallery"
+                      onPress={() => setIsReporting(true)}
+                    />
                     <ListRow
                       icon="exit-outline"
                       label="Leave Gallery"
@@ -212,6 +222,7 @@ const GalleryDetailsScreen = () => {
                       isDestructive
                       isLast
                     />
+                    </>
                   )}
                 </View>
               </View>
@@ -219,6 +230,10 @@ const GalleryDetailsScreen = () => {
           )}
         </ScrollView>
       </SafeAreaView>
+      <ReportModal
+        target={isReporting ? { type: 'GALLERY', id: galleryId } : null}
+        onClose={() => setIsReporting(false)}
+      />
     </View>
   );
 };
@@ -268,6 +283,14 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
     marginBottom: 4,
     textAlign: 'center',
+  },
+  description: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: '#666666',
+    textAlign: 'center',
+    marginTop: 8,
+    paddingHorizontal: 24,
   },
   meta: {
     fontSize: 12,

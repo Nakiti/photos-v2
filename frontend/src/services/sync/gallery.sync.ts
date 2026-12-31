@@ -39,6 +39,7 @@ export const syncGalleries = async (database: Database, remoteGalleries: Gallery
       const remoteEndDate = remoteGallery.endDate ? new Date(remoteGallery.endDate).getTime() : null;
       const needsUpdate =
         differs(local.name, remoteGallery.name) ||
+        differs(local.description, remoteGallery.description) ||
         differs(local.iconUrl, remoteGallery.iconUrl) ||
         differs(local.addPermission, remoteGallery.addPermission) ||
         differs(local.deletePermission, remoteGallery.deletePermission) ||
@@ -58,6 +59,7 @@ export const syncGalleries = async (database: Database, remoteGalleries: Gallery
         operations.push(
           local.prepareUpdate(record => {
             record.name = remoteGallery.name;
+            record.description = remoteGallery.description ?? undefined;
             record.iconUrl = remoteGallery.iconUrl;
             record.addPermission = remoteGallery.addPermission as 'ANYONE' | 'ADMIN';
             record.deletePermission = remoteGallery.deletePermission as 'ADMINS_AUTHORS' | 'ADMIN';
@@ -82,6 +84,7 @@ export const syncGalleries = async (database: Database, remoteGalleries: Gallery
         galleriesCollection.prepareCreate(record => {
           record._raw.id = remoteGallery.id;
           record.name = remoteGallery.name;
+          record.description = remoteGallery.description ?? undefined;
           record.type = remoteGallery.type;
           record.iconUrl = remoteGallery.iconUrl;
           record.ownerId = remoteGallery.ownerId;
@@ -146,6 +149,7 @@ export const syncGalleryDetails = async (
   // This function will apply the remote data to a local record
   const mapRemoteToLocal = (record: Gallery) => {
     record.name = remoteGallery.name;
+    record.description = remoteGallery.description ?? undefined;
     record.ownerId = remoteGallery.ownerId;
     record.iconUrl = remoteGallery.iconUrl;
     record.type = remoteGallery.type;
@@ -223,7 +227,8 @@ export const syncCommunityGalleries = async (
       // Record exists, check if it needs an update
       // Compare more fields to catch all changes
       const needsUpdate = 
-        differs(local.name, remoteGallery.name) || 
+        differs(local.name, remoteGallery.name) ||
+        differs(local.description, remoteGallery.description) ||
         differs(local.iconUrl, remoteGallery.iconUrl) ||
         differs(local.addPermission, remoteGallery.addPermission) ||
         differs(local.deletePermission, remoteGallery.deletePermission) ||
@@ -246,6 +251,7 @@ export const syncCommunityGalleries = async (
         operations.push(
           local.prepareUpdate(record => {
             record.name = remoteGallery.name;
+            record.description = remoteGallery.description ?? undefined;
             record.iconUrl = remoteGallery.iconUrl;
             record.addPermission = remoteGallery.addPermission as 'ANYONE' | 'ADMIN';
             record.deletePermission = remoteGallery.deletePermission as 'ADMINS_AUTHORS' | 'ADMIN';
@@ -282,6 +288,7 @@ export const syncCommunityGalleries = async (
         galleriesCollection.prepareCreate(record => {
           record._raw.id = remoteGallery.id;
           record.name = remoteGallery.name;
+          record.description = remoteGallery.description ?? undefined;
           record.type = remoteGallery.type;
           record.iconUrl = remoteGallery.iconUrl;
           record.ownerId = remoteGallery.ownerId;

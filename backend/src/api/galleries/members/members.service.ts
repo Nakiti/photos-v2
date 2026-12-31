@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import { withGalleryLock } from '../../../../libs/galleryLock.js';
+import { getBlockerIds } from '../../users/blocks/blocks.service.js';
 
 const prisma = new PrismaClient();
 
@@ -211,11 +212,13 @@ export async function updateMyMembership(
 }
 
 /**
- * Add all members from a community to a gallery.
+ * Add all members from a community to a gallery, except those who have blocked
+ * the person adding them.
  */
 export async function addCommunityMembersToGallery(
   galleryId: string,
-  communityId: string
+  communityId: string,
+  requesterId: string
 ) {
   const communityMemberships = await prisma.communityMembership.findMany({
     where: { communityId },
@@ -226,7 +229,8 @@ export async function addCommunityMembersToGallery(
     return { addedCount: 0, errors: [] };
   }
 
-  const userIds = communityMemberships.map((m) => m.userId);
+  const blockerIds = new Set(await getBlockerIds(requesterId));
+  const userIds = communityMemberships.map((m) => m.userId).filter((id) => !blockerIds.has(id));
 
   return withGalleryLock(prisma, galleryId, async (tx) => {
     const existingMemberships = await tx.membership.findMany({

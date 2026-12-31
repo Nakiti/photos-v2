@@ -23,6 +23,13 @@ export const updateGroupSchema = z.object({
 
 export type UpdateGroupDto = z.infer<typeof updateGroupSchema>['body'];
 
+// The upload must use the content type the URL was signed for, so the client declares it.
+export const iconPresignSchema = z.object({
+	body: z.object({
+		contentType: z.enum(['image/jpeg', 'image/png']).optional().default('image/jpeg'),
+	}),
+});
+
 export const transferOwnershipSchema = z.object({
 	body: z.object({
 		newOwnerId: z.string().uuid('Invalid user ID'),
