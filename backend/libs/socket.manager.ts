@@ -204,17 +204,6 @@ export function broadcastPhotoTagged(galleryId: string, photoId: string, tagId: 
 }
 
 /**
- * Broadcasts that one or more photos in a gallery were approved (visibility → VISIBLE).
- * Clients should refetch photos rather than trying to apply a partial update locally.
- * @param galleryId The room ID
- */
-export function broadcastPhotosApproved(galleryId: string) {
-  if (io) {
-    io.to(galleryId).emit('photos_approved', { galleryId });
-  }
-}
-
-/**
  * Broadcasts a gallery metadata update to a specific gallery room.
  * @param galleryId The room ID
  * @param gallery The updated gallery object

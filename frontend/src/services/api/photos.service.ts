@@ -311,10 +311,3 @@ export const fetchDeletedPhotoIds = async (galleryId: string, since: number): Pr
   const response = await apiClient.get(path);
   return response.data.deletedIds as string[];
 };
-
-export const approveAllPhotos = async (galleryId: string): Promise<{ count: number }> => {
-  const response = await apiClient.post(`/api/v1/galleries/${galleryId}/photos/approve-all`);
-  return response.data as { count: number };
-};
-
-
