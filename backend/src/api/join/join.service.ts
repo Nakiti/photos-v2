@@ -1,11 +1,10 @@
-import { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { prisma } from '../../../libs/prisma.js';
 import { generateJoinCode } from '../../../libs/joinCode.js';
 import { toMediaUrl } from '../../../libs/media.js';
 import * as galleryMembersService from '../galleries/members/members.service.js';
 import * as groupMembersService from '../groups/members/members.service.js';
 import type { InviteDto } from './join.validation.js';
-
-const prisma = new PrismaClient();
 
 export type InviteType = 'gallery' | 'group';
 
