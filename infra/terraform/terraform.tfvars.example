@@ -19,7 +19,32 @@ allowed_origins = "*"
 # Optional — backend error tracking.
 # sentry_dsn = "https://xxxx@oyyyy.ingest.sentry.io/zzzz"
 
-# Optional — ACM cert ARN (this region) to enable HTTPS on the ALB.
-# certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/..."
+# HTTPS — ACM cert ARN (this region). Required for production. Without it the
+# plan fails unless a beta/staging environment accepts plain HTTP explicitly.
+# certificate_arn     = "arn:aws:acm:us-east-1:123456789012:certificate/..."
+# allow_insecure_http = true
+
+# Email — password reset codes are not delivered until this is set.
+# smtp_host   = "smtp.example.com"
+# smtp_port   = 587     # 465 needs smtp_secure = true
+# smtp_secure = false
+# email_from  = "Focal <noreply@example.com>"
+# smtp_user   = "..."   # stored in Secrets Manager
+# smtp_pass   = "..."   # stored in Secrets Manager
+
+# Deep links — needed for invite links to open the app. The app ids already
+# default to the real ones. The Team ID is in the Apple Developer account; list
+# the Play app-signing key AND the upload key fingerprints (Play Console > App
+# integrity, or `keytool -list -v`).
+# ios_team_id          = "ABCDE12345"
+# android_sha256_certs = ["AA:BB:...", "CC:DD:..."]
+
+# Data safety is on by default. Only for a DISPOSABLE environment you want to be
+# able to destroy and recreate, losing its data:
+# db_deletion_protection      = false
+# db_skip_final_snapshot      = true
+# secret_recovery_window_days = 0
+
+# db_multi_az = true   # default: on for production, off otherwise
 
 # image_tag = "latest"   # CD overrides this per deploy
