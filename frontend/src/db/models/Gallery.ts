@@ -12,6 +12,7 @@ export default class Gallery extends Model {
 
   // Define fields
   @text('name') name!: string;
+  @text('description') description?: string;
   @field('owner_id') ownerId!: string;
   @field('default_tag_id') defaultTagId?: string | null;
   @field('community_id') communityId?: string | null;

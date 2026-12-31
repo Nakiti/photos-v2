@@ -12,7 +12,7 @@ vi.mock('bullmq', () => ({
 }));
 
 vi.mock('@prisma/client', () => {
-  const instance = { membership: { findMany: vi.fn() }, device: { deleteMany: vi.fn() } };
+  const instance = { membership: { findMany: vi.fn() }, device: { deleteMany: vi.fn() }, userBlock: { findMany: vi.fn() } };
   return { PrismaClient: vi.fn(() => instance) };
 });
 
@@ -43,6 +43,7 @@ beforeEach(() => {
   (redis as any).hkeys.mockResolvedValue([]);
   push.mockResolvedValue([]);
   record.mockResolvedValue({} as any);
+  db.userBlock.findMany.mockResolvedValue([]);
   db.membership.findMany.mockImplementation(async ({ where }: any) =>
     MEMBERS.filter(id => !where.userId.notIn.includes(id)).map(id => ({
       id: `m-${id}`,
@@ -114,5 +115,36 @@ describe('check-buffer', () => {
     await processJob(job);
 
     expect(db.membership.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('blocked users', () => {
+  // bob blocked alice; alice blocked carol
+  beforeEach(() => {
+    db.userBlock.findMany.mockResolvedValue([
+      { blockerId: 'bob', blockedId: 'alice' },
+      { blockerId: 'alice', blockedId: 'carol' },
+    ]);
+  });
+
+  it('does not tell either side about a new photo', async () => {
+    await processJob({ id: '1', name: 'process-new-photo', data: { galleryId: 'g', photo: { id: 'p', uploaderId: 'alice', uploaderName: 'Alice' } } });
+    expect(pushedTo()).toEqual(['t-dave']);
+    expect(record.mock.calls.map(c => c[0])).toEqual(['dave']);
+  });
+
+  it('leaves blocked uploaders out of the buffered count', async () => {
+    vi.mocked(takeBufferedUploads).mockResolvedValue(new Map([['alice', 3], ['dave', 2]]));
+    await processJob({ id: '1', name: 'check-buffer', data: { galleryId: 'g', galleryName: 'Trip' } });
+    expect(bodyFor('alice')).toContain('2 new photos');
+    expect(bodyFor('bob')).toContain('2 new photos');
+    expect(bodyFor('carol')).toContain('2 new photos');
+    expect(bodyFor('dave')).toContain('3 new photos');
+  });
+
+  it('sends nothing when only blocked people uploaded', async () => {
+    vi.mocked(takeBufferedUploads).mockResolvedValue(new Map([['alice', 3]]));
+    await processJob({ id: '1', name: 'check-buffer', data: { galleryId: 'g', galleryName: 'Trip' } });
+    expect(pushedTo()).toEqual(['t-dave']);
   });
 });

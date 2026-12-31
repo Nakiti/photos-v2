@@ -35,7 +35,12 @@ const CreateGalleryDetailsScreen = () => {
     if (!name.trim()) return;
     try {
       const newGallery = await createGallery({
-        galleryData: { name: name.trim(), type: 'GROUP', communityId: groupId || undefined },
+        galleryData: {
+          name: name.trim(),
+          description: description.trim() || undefined,
+          type: 'GROUP',
+          communityId: groupId || undefined,
+        },
         imageUri: imageUri ?? null,
       });
       if (groupId && addGroupMembers) {
@@ -43,6 +48,9 @@ const CreateGalleryDetailsScreen = () => {
         await addAllGroupMembers({ galleryId: newGallery.id, groupId }).catch(() => {
           Alert.alert('Members not added', 'Your gallery was created, but the group members could not be added. You can add them from the gallery\'s Members screen.');
         });
+      }
+      if (newGallery.iconUploadFailed) {
+        Alert.alert('Gallery created', "The cover photo couldn't be uploaded. You can add it from the gallery's details.");
       }
       navigation.navigate("ShareGallery", {
         galleryId: newGallery.id,
@@ -110,6 +118,7 @@ const CreateGalleryDetailsScreen = () => {
                 placeholder="What's this gallery about? (Optional)"
                 placeholderTextColor="#CCCCCC"
                 multiline
+                maxLength={500}
                 value={description}
                 onChangeText={setDescription}
                 textAlignVertical="top"

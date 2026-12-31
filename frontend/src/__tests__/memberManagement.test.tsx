@@ -136,6 +136,7 @@ beforeEach(() => {
       return { data: { ...mine.membership, userId: mockUserId, galleryId: 'g1' } };
     }
     if (url.endsWith('/members')) return { data: { members } };
+    if (url.endsWith('/blocks')) return { data: { users: [] } };
     if (url === GALLERY) return { data: { id: 'g1', name: 'Trip', type: 'GROUP', ownerId: 'owner', ...settings } };
     if (url === GROUP) return { data: { id: 'c1', name: 'Family', ownerId: 'owner', ...settings } };
     throw new Error(`Unexpected GET ${url}`);
@@ -200,14 +201,24 @@ describe.each([
     await render(<Members />);
     await waitFor(() => expect(button('Options for Mia')).toBeDefined());
     expect(button('Options for Adam')).toBeUndefined();
-    expect(button('Options for Olive')).toBeUndefined();
+    if (kind === 'group') {
+      expect(button('Options for Olive')).toBeUndefined();
+    } else {
+      await press('Options for Olive');
+      expect(sheet.mock.calls.at(-1)![0].options).toEqual(['Cancel', 'Report user', 'Block user']);
+    }
   });
 
   it('gives ordinary members no management menu', async () => {
     mockUserId = 'mia';
     await render(<Members />);
     await waitFor(() => expect(screenText()).toContain('Adam'));
-    expect(button('Options for Adam')).toBeUndefined();
+    if (kind === 'group') {
+      expect(button('Options for Adam')).toBeUndefined();
+    } else {
+      await press('Options for Adam');
+      expect(sheet.mock.calls.at(-1)![0].options).toEqual(['Cancel', 'Report user', 'Block user']);
+    }
   });
 
   it('makes a member an admin after confirmation', async () => {
@@ -221,7 +232,8 @@ describe.each([
     expect(api.put).toHaveBeenCalledWith(`${base}/members/mia/promote`);
 
     await press('Options for Mia');
-    expect(sheet.mock.calls.at(-1)![0].options).toEqual(['Cancel', `Remove from ${kind}`]);
+    expect(sheet.mock.calls.at(-1)![0].options).toEqual(
+      ['Cancel', `Remove from ${kind}`, ...(kind === 'gallery' ? ['Report user', 'Block user'] : [])]);
   });
 
   it('removes a member after confirmation', async () => {

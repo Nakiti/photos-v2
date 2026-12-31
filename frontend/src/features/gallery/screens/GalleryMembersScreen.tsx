@@ -15,9 +15,11 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { useMemberships, useMyMembership, useDenyOrRemoveMember, usePromoteMember } from '../../../hooks/useMembershipData';
 import { useGallery } from '../../../hooks/useGalleryData';
 import { useAuth } from '../../../hooks/useAuth';
+import { useBlockedUsers, useBlockUser, useUnblockUser } from '../../../hooks/useBlockedUsers';
+import ReportModal, { ReportTarget } from '../../../components/ReportModal';
 import MemberItem from '../components/MemberItem';
 import UserInfoCard from '../../../components/UserInfoCard';
-import { confirmAction, showActionMenu, type MenuAction } from '../../../components/actionMenu';
+import { confirmAction, confirmBlock, showActionMenu, type MenuAction } from '../../../components/actionMenu';
 
 type DisplayUser = {
   id: string;
@@ -75,35 +77,49 @@ const GalleryMembersScreen = () => {
     );
   }, [displayMembers, searchText]);
 
+  const { blockedIds } = useBlockedUsers();
+  const { mutate: blockUser } = useBlockUser();
+  const { mutate: unblockUser } = useUnblockUser();
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+
   const handleRightPress = (member: DisplayUser) => {
-    const isSelf = member.id === currentUser?.id;
-    const isOwner = member.id === gallery?.ownerId;
+    const { id, name, handle, avatarUri: avatarUrl } = member;
+    const target = { galleryId, userId: id };
+    // Nobody can change or remove the owner
+    const canManage = isAdminOrOwner && id !== gallery?.ownerId;
 
-    // Can't remove yourself (use "Leave gallery") or the owner
-    if (isSelf || isOwner) return;
-
-    const target = { galleryId, userId: member.id };
-    const actions: MenuAction[] = [
-      {
-        text: 'Remove from gallery',
-        destructive: true,
-        onPress: () => confirmAction('Remove Member', `Remove ${member.name} from this gallery?`, {
-          text: 'Remove',
-          destructive: true,
-          onPress: () => removeMember(target, { onError: showError('Failed to remove member.') }),
-        }),
-      },
-    ];
-    if (member.role !== 'ADMIN') {
-      actions.unshift({
-        text: 'Make admin',
-        onPress: () => confirmAction('Make Admin', `${member.name} will be able to add, remove and promote members.`, {
-          text: 'Make Admin',
+    const actions: MenuAction[] = [];
+    if (canManage && member.role !== 'ADMIN') {
+      actions.push({
+        label: 'Make admin',
+        onPress: () => confirmAction('Make Admin', `${name} will be able to add, remove and promote members.`, {
+          label: 'Make Admin',
           onPress: () => promoteMember(target, { onError: showError('Failed to make this member an admin.') }),
         }),
       });
     }
-    showActionMenu(member.name, actions);
+    if (canManage) {
+      actions.push({
+        label: 'Remove from gallery',
+        destructive: true,
+        onPress: () => confirmAction('Remove Member', `Remove ${name} from this gallery?`, {
+          label: 'Remove',
+          destructive: true,
+          onPress: () => removeMember(target, { onError: showError('Failed to remove member.') }),
+        }),
+      });
+    }
+    actions.push(
+      { label: 'Report user', onPress: () => setReportTarget({ type: 'USER', id }) },
+      blockedIds.has(id)
+        ? { label: 'Unblock user', onPress: () => unblockUser({ id }) }
+        : {
+            label: 'Block user',
+            destructive: true,
+            onPress: () => confirmBlock(name, () => blockUser({ id, name, handle, avatarUrl })),
+          },
+    );
+    showActionMenu(name, actions);
   };
 
   // An element, not a component: a new component type on each render would drop the keyboard.
@@ -151,16 +167,14 @@ const GalleryMembersScreen = () => {
             keyExtractor={(item) => String(item.id)}
             renderItem={({ item }) => {
               const isSelf = item.id === currentUser?.id;
-              const isOwner = item.id === gallery?.ownerId;
-              const canRemove = isAdminOrOwner && !isSelf && !isOwner;
               return (
                 <MemberItem
                   name={item.name}
-                  role={isOwner ? 'Owner' : item.role}
+                  role={item.id === gallery?.ownerId ? 'Owner' : item.role}
                   handle={item.handle}
                   avatarUri={item.avatarUri}
                   onPressLeft={() => setSelectedMember(item)}
-                  onPressRight={canRemove ? () => handleRightPress(item) : undefined}
+                  onPressRight={isSelf ? undefined : () => handleRightPress(item)}
                 />
               );
             }}
@@ -186,6 +200,7 @@ const GalleryMembersScreen = () => {
           />
         )}
       </SafeAreaView>
+      <ReportModal target={reportTarget} onClose={() => setReportTarget(null)} />
     </View>
   );
 };

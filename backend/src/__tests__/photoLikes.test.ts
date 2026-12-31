@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
     photoLike: { createMany: vi.fn(), count: vi.fn() },
     user: { findUnique: vi.fn() },
     notification: { findFirst: vi.fn() },
+    userBlock: { count: vi.fn(async () => 0) },
     device: { findMany: vi.fn(), deleteMany: vi.fn() },
   } as any,
   redisSet: vi.fn(),

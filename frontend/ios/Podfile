@@ -1,6 +1,10 @@
 
 source 'https://cdn.cocoapods.org/'
 
+# Focal never uses location. Leaving VisionCamera's location code out means the
+# app needs no location permission text.
+$VCEnableLocation = false
+
 # Resolve react_native_pods.rb with node to allow for hoisting
 require Pod::Executable.execute_command('node', ['-p',
   'require.resolve(

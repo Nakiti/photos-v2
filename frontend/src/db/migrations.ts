@@ -187,5 +187,14 @@ export default schemaMigrations({
         }),
       ],
     },
+    {
+      toVersion: 40,
+      steps: [
+        addColumns({
+          table: 'galleries',
+          columns: [{ name: 'description', type: 'string', isOptional: true }],
+        }),
+      ],
+    },
   ],
 });

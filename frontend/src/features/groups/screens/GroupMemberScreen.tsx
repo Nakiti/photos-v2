@@ -48,10 +48,10 @@ const GroupMemberScreen = () => {
     const target = { groupId, userId: user.id };
     const actions: MenuAction[] = [
       {
-        text: 'Remove from group',
+        label: 'Remove from group',
         destructive: true,
         onPress: () => confirmAction('Remove Member', `Remove ${name} from this group?`, {
-          text: 'Remove',
+          label: 'Remove',
           destructive: true,
           onPress: () => removeMember(target, { onError: showError('Failed to remove member.') }),
         }),
@@ -59,9 +59,9 @@ const GroupMemberScreen = () => {
     ];
     if (membership.role !== 'ADMIN') {
       actions.unshift({
-        text: 'Make admin',
+        label: 'Make admin',
         onPress: () => confirmAction('Make Admin', `${name} will be able to add, remove and promote members.`, {
-          text: 'Make Admin',
+          label: 'Make Admin',
           onPress: () => promoteMember(target, { onError: showError('Failed to make this member an admin.') }),
         }),
       });

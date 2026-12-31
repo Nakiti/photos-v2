@@ -11,6 +11,7 @@ import {
   UIManager,
 } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
+import { PRIVACY_URL, TERMS_URL } from '../../../constants/links';
 
 if (Platform.OS === 'android') {
   UIManager.setLayoutAnimationEnabledExperimental?.(true);
@@ -137,12 +138,12 @@ const HelpCenterScreen = () => {
           <ContactRow
             icon="document-text-outline"
             label="Privacy Policy"
-            onPress={() => Linking.openURL('https://focal.app/privacy')}
+            onPress={() => Linking.openURL(PRIVACY_URL)}
           />
           <ContactRow
             icon="shield-checkmark-outline"
             label="Terms of Service"
-            onPress={() => Linking.openURL('https://focal.app/terms')}
+            onPress={() => Linking.openURL(TERMS_URL)}
             isLast
           />
         </View>
