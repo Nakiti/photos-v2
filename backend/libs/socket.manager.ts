@@ -23,6 +23,8 @@ if redis.call('hincrby', KEYS[1], ARGV[1], -1) <= 0 then
 end
 `;
 
+const userRoom = (userId: string) => `user:${userId}`;
+
 /**
  * Initializes the WebSocket server with authentication and connection handlers.
  * @param httpServer The HTTP server instance to attach Socket.IO to
@@ -77,6 +79,8 @@ export function initializeSocket(httpServer: http.Server) {
   io.on('connection', async (socket: Socket) => {
     const userId = (socket as any).userId;
     log.info({ socketId: socket.id, userId }, 'user connected');
+    // Lets the server address all of a user's sockets, on any instance.
+    socket.join(userRoom(userId));
 
     // Rooms the client has asked to be in. Joining waits on a database check, so
     // the client may leave or disconnect before it finishes.
@@ -212,6 +216,17 @@ export function broadcastGalleryUpdated(galleryId: string, gallery: any) {
   if (io) {
     io.to(galleryId).emit('gallery_updated', gallery);
     log.info({ galleryId }, 'broadcast gallery updated');
+  }
+}
+
+/**
+ * Stops a user's connected devices receiving a gallery's events, once they are
+ * no longer a member. Membership is otherwise only checked when joining.
+ */
+export function removeUserFromGalleryRoom(userId: string, galleryId: string) {
+  if (io) {
+    io.in(userRoom(userId)).socketsLeave(galleryId);
+    log.info({ galleryId, userId }, 'removed user from gallery room');
   }
 }
 
