@@ -184,6 +184,9 @@ const confirmUpload = async (galleryId: string, data: {
  * @param {string} fullImageUri Local device URI for the full-size image
  * @param {string} thumbImageUri Local device URI for the thumbnail image
  * @param {string[]} tagIds Tag IDs to associate with the new photo
+ * @param {string} clientId Stable client ID for this photo, reused across retries
+ * @param onPresign Called with the S3 key before the upload starts
+ * @param assertActive Throws if the upload must not continue (e.g. the user signed out)
  * @returns {Promise<Photo>} Resolves to the created photo
  */
 export const uploadPhotoFlow = async (
@@ -193,6 +196,7 @@ export const uploadPhotoFlow = async (
   tagIds: string[],
   clientId?: string,
   onPresign?: (s3Key: string) => Promise<void>,
+  assertActive?: () => void,
 ): Promise<Photo> => {
   console.log(`[Upload] presign start gallery=${galleryId} clientId=${clientId ?? 'none'}`);
   const { full, thumb } = await getPresignedUrls(galleryId, 'image/jpeg', clientId);
@@ -201,6 +205,7 @@ export const uploadPhotoFlow = async (
   // Persist s3Key before uploading so conflict detection can match socket events
   // that race the confirm response.
   if (onPresign) await onPresign(full.s3Key);
+  assertActive?.();
 
   console.log(`[Upload] s3 PUT start clientId=${clientId ?? 'none'}`);
   await Promise.all([
@@ -209,6 +214,7 @@ export const uploadPhotoFlow = async (
   ]);
   console.log(`[Upload] s3 PUT done s3Key=${full.s3Key}`);
 
+  assertActive?.();
   console.log(`[Upload] confirm start s3Key=${full.s3Key} gallery=${galleryId}`);
   const photo = await confirmUpload(galleryId, {
     s3Key: full.s3Key,

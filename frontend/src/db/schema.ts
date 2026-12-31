@@ -68,7 +68,7 @@ export const mySchema = appSchema({
         { name: 'local_uri', type: 'string', isOptional: true },
         { name: 'local_thumbnail_uri', type: 'string', isOptional: true },
         { name: 'thumbnail_url', type: 'string', isOptional: true },
-        { name: 'status', type: 'string' }, // 'queued', 'uploading', 'upload_failed', 'synced', 'sync_pending'
+        { name: 'status', type: 'string' }, // 'queued', 'uploading', 'upload_failed', 'failed_permanent', 'synced', 'sync_pending'
         { name: 'retry_after', type: 'number', isOptional: true }, // Timestamp when sync_pending photos should retry
         { name: 'is_liked', type: 'boolean', isOptional: true },
         { name: 'created_at', type: 'number' },

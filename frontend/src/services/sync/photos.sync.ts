@@ -279,6 +279,7 @@ export const reconcileDeletedPhotosSince = async (
  * @param database - WatermelonDB instance
  * @param temporaryId - The client-side ID of the queued photo
  * @param finalPhoto - The permanent photo object from the server
+ * @throws If the local records could not be updated; the caller must then keep the original file
  */
 export const updateOptimisticPhoto = async (
     database: Database,
@@ -289,69 +290,71 @@ export const updateOptimisticPhoto = async (
     const photoTagsCollection = database.collections.get<PhotoTag>('photo_tags');
     
     await database.write(async () => {
+      // Guard: if syncPhotos already created the permanent record (e.g., a socket-triggered
+      // gallery refetch raced the confirm response), just clean up the temp record.
+      let permanentAlreadyExists = false;
       try {
-        const tempRecord = await photosCollection.find(temporaryId);
+        await photosCollection.find(finalPhoto.id);
+        permanentAlreadyExists = true;
+      } catch {}
 
-        // Guard: if syncPhotos already created the permanent record (e.g., a socket-triggered
-        // gallery refetch raced the confirm response), just clean up the temp record.
-        let permanentAlreadyExists = false;
-        try {
-          await photosCollection.find(finalPhoto.id);
-          permanentAlreadyExists = true;
-        } catch {}
-
-        const tempPhotoTags = await photoTagsCollection
-          .query(Q.where('photo_id', temporaryId))
-          .fetch();
-
-        if (permanentAlreadyExists) {
-          // Permanent record exists — delete the temp record and its orphaned tags.
-          await database.batch(
-            ...tempPhotoTags.map(pt => pt.prepareDestroyPermanently()),
-            tempRecord.prepareDestroyPermanently(),
-          );
-          console.log(`[Sync][Optimistic] permanent already existed, cleaned up temp (temp=${temporaryId})`);
-          return;
-        }
-
-        console.log(`[Sync][Optimistic] replace temp -> final (temp=${temporaryId} final=${finalPhoto.id})`);
-        
-        // We must re-create the record with the permanent ID,
-        // as WatermelonDB IDs are immutable.
-        const newRecord = photosCollection.prepareCreate(record => {
-          record._raw.id = finalPhoto.id;
-          record.galleryId = finalPhoto.galleryId;
-          record.uploaderId = finalPhoto.uploaderId;
-          record.s3Key = finalPhoto.s3Key;
-          record.s3Url = finalPhoto.s3Url;
-          record.thumbnailUri = (finalPhoto as any).thumbnailUrl;
-          // Preserve the local thumbnail so the grid cell stays visible while
-          // FastImage loads the CloudFront URL after the FlatList key change.
-          record.localThumbnailUri = tempRecord.localThumbnailUri;
-          record.status = 'synced';
-          // Use the server-assigned timestamp so the local sync cursor stays accurate.
-          if (finalPhoto.createdAt) {
-            (record as any)._raw.created_at = new Date(finalPhoto.createdAt).getTime();
-          }
-        });
-        
-        const deleteOp = tempRecord.prepareDestroyPermanently();
-
-        // Re-point existing optimistic photo_tags from temp id to the final id
-        const tagUpdates = tempPhotoTags.map(pt =>
-          pt.prepareUpdate(r => {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            (r as any)._raw.photo_id = finalPhoto.id;
-          })
-        );
-
-        await database.batch(newRecord, ...tagUpdates, deleteOp);
-        console.log(
-          `[Sync][Optimistic] completed replace (final=${finalPhoto.id}) tagUpdates=${tagUpdates.length}`
-        );
+      let tempRecord: Photo;
+      try {
+        tempRecord = await photosCollection.find(temporaryId);
       } catch (error) {
-        console.error('Error updating optimistic photo:', error);
+        if (permanentAlreadyExists) return; // already replaced
+        throw error;
       }
+
+      const tempPhotoTags = await photoTagsCollection
+        .query(Q.where('photo_id', temporaryId))
+        .fetch();
+
+      if (permanentAlreadyExists) {
+        // Permanent record exists — delete the temp record and its orphaned tags.
+        await database.batch(
+          ...tempPhotoTags.map(pt => pt.prepareDestroyPermanently()),
+          tempRecord.prepareDestroyPermanently(),
+        );
+        console.log(`[Sync][Optimistic] permanent already existed, cleaned up temp (temp=${temporaryId})`);
+        return;
+      }
+
+      console.log(`[Sync][Optimistic] replace temp -> final (temp=${temporaryId} final=${finalPhoto.id})`);
+      
+      // We must re-create the record with the permanent ID,
+      // as WatermelonDB IDs are immutable.
+      const newRecord = photosCollection.prepareCreate(record => {
+        record._raw.id = finalPhoto.id;
+        record.galleryId = finalPhoto.galleryId;
+        record.uploaderId = finalPhoto.uploaderId;
+        record.s3Key = finalPhoto.s3Key;
+        record.s3Url = finalPhoto.s3Url;
+        record.thumbnailUri = (finalPhoto as any).thumbnailUrl;
+        // Preserve the local thumbnail so the grid cell stays visible while
+        // FastImage loads the CloudFront URL after the FlatList key change.
+        record.localThumbnailUri = tempRecord.localThumbnailUri;
+        record.status = 'synced';
+        // Use the server-assigned timestamp so the local sync cursor stays accurate.
+        if (finalPhoto.createdAt) {
+          (record as any)._raw.created_at = new Date(finalPhoto.createdAt).getTime();
+        }
+      });
+      
+      const deleteOp = tempRecord.prepareDestroyPermanently();
+
+      // Re-point existing optimistic photo_tags from temp id to the final id
+      const tagUpdates = tempPhotoTags.map(pt =>
+        pt.prepareUpdate(r => {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (r as any)._raw.photo_id = finalPhoto.id;
+        })
+      );
+
+      await database.batch(newRecord, ...tagUpdates, deleteOp);
+      console.log(
+        `[Sync][Optimistic] completed replace (final=${finalPhoto.id}) tagUpdates=${tagUpdates.length}`
+      );
     });
 };
 
