@@ -10,9 +10,12 @@ const strongPassword = z
     'Password must contain at least one uppercase letter, one lowercase letter, and one number',
   );
 
+// Lowercased so stored addresses and everything keyed by email agree on one form.
+const email = z.string().email('Invalid email format').max(255).toLowerCase();
+
 export const registerUserSchema = z.object({
   body: z.object({
-    email: z.string().email('Invalid email format').max(255),
+    email,
     password: strongPassword,
     name: z.string().max(100).optional(),
     handle: z
@@ -28,7 +31,7 @@ export type RegisterUserDto = z.infer<typeof registerUserSchema>['body'];
 
 export const loginSchema = z.object({
   body: z.object({
-    email: z.string().email('Invalid email format').max(255),
+    email,
     password: z.string().min(1, 'Password is required').max(128),
   }),
 });
@@ -37,12 +40,13 @@ export type LoginDto = z.infer<typeof loginSchema>['body'];
 
 export const forgotPasswordSchema = z.object({
   body: z.object({
-    email: z.string().email('Invalid email format').max(255),
+    email,
   }),
 });
 
 export const resetPasswordSchema = z.object({
   body: z.object({
+    email,
     code: z.string().length(6, 'Code must be 6 digits').regex(/^\d{6}$/, 'Code must be numeric'),
     newPassword: strongPassword,
   }),

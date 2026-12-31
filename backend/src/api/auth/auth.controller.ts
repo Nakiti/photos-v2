@@ -22,6 +22,9 @@ export const registerUser = async (req: Request, res: Response, next: NextFuncti
     if ((error as any).code === 'P2002' && (error as any).meta?.target?.includes('email')) {
       return res.status(409).json({ message: 'Email already exists' });
     }
+    if ((error as any).code === 'P2002' && (error as any).meta?.target?.includes('handle')) {
+      return res.status(409).json({ message: 'Handle already exists' });
+    }
     next(error);
   }
 };
@@ -88,8 +91,8 @@ export const forgotPassword = async (req: Request, res: Response, next: NextFunc
 export const resetPassword = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const parsed = resetPasswordSchema.parse({ body: req.body });
-    const { code, newPassword } = parsed.body;
-    const ok = await authService.resetPassword(code, newPassword);
+    const { email, code, newPassword } = parsed.body;
+    const ok = await authService.resetPassword(email, code, newPassword);
     if (!ok) {
       return res.status(400).json({ message: 'Invalid or expired reset code.' });
     }

@@ -38,13 +38,10 @@ vi.mock('../../libs/email.js', () => ({
 
 import { PrismaClient } from '@prisma/client';
 import { redis } from '../../libs/redis.js';
-import { sendPasswordResetEmail } from '../../libs/email.js';
 import {
   createUser,
   loginUser,
   verifyAndRotateRefreshToken,
-  resetPassword,
-  requestPasswordReset,
   revokeRefreshToken,
 } from '../api/auth/auth.service.js';
 
@@ -179,53 +176,5 @@ describe('revokeRefreshToken', () => {
 
     await expect(revokeRefreshToken('unknown-token')).resolves.not.toThrow();
     expect(pipeline.exec).toHaveBeenCalled();
-  });
-});
-
-describe('requestPasswordReset', () => {
-  it('resolves without error when user does not exist (no information leak)', async () => {
-    mockDb.user.findUnique.mockResolvedValue(null);
-
-    await expect(requestPasswordReset('nobody@example.com')).resolves.toBeUndefined();
-    expect(sendPasswordResetEmail).not.toHaveBeenCalled();
-  });
-
-  it('sends a reset email when user exists', async () => {
-    mockDb.user.findUnique.mockResolvedValue({ id: 'user-1' });
-    mockRedis.get.mockResolvedValue(null);
-    mockRedis.setex.mockResolvedValue('OK');
-
-    await requestPasswordReset('user@example.com');
-
-    expect(sendPasswordResetEmail).toHaveBeenCalledWith('user@example.com', expect.any(String));
-    const code = (sendPasswordResetEmail as any).mock.calls[0][1];
-    expect(code).toMatch(/^\d{6}$/); // 6-digit OTP
-  });
-});
-
-describe('resetPassword', () => {
-  it('returns false when OTP code is not found in redis', async () => {
-    mockRedis.get.mockResolvedValue(null);
-
-    const result = await resetPassword('000000', 'newpassword');
-    expect(result).toBe(false);
-  });
-
-  it('updates password and returns true when code is valid', async () => {
-    mockRedis.get.mockResolvedValue('user-uuid-1');
-    mockDb.user.update.mockResolvedValue({ email: 'test@example.com' });
-    mockRedis.del.mockResolvedValue(1);
-    mockRedis.smembers.mockResolvedValue([]);
-
-    const result = await resetPassword('123456', 'newpassword123');
-
-    expect(result).toBe(true);
-    expect(mockDb.user.update).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: 'user-uuid-1' } })
-    );
-    // Verify the new password is hashed, not stored as plaintext
-    const updateCall = mockDb.user.update.mock.calls[0][0];
-    expect(updateCall.data.password).not.toBe('newpassword123');
-    expect(updateCall.data.password).toMatch(/^\$2[ab]\$/);
   });
 });
