@@ -162,7 +162,7 @@ export const useCreateGroup = () => {
       try {
         const imageFetchResponse = await fetch(imageUri);
         const blob = await imageFetchResponse.blob();
-        const imageType = blob.type || 'image/jpeg';
+        const imageType = blob.type === 'image/png' ? 'image/png' : 'image/jpeg';
         const fileExtension = imageType === 'image/png' ? '.png' : '.jpg';
 
         const { presignedUrl, finalUrl } = await requestGroupIconPresign(community.id, imageType, fileExtension);
@@ -246,7 +246,7 @@ export const useUpdateGroupIcon = (groupId: string | null) => {
       // Request presign
       const imageFetchResponse = await fetch(imageUri);
       const blob = await imageFetchResponse.blob();
-      const imageType = blob.type || 'image/jpeg';
+      const imageType = blob.type === 'image/png' ? 'image/png' : 'image/jpeg';
       const fileExtension = imageType === 'image/png' ? '.png' : '.jpg';
 
       const { presignedUrl, finalUrl } = await requestGroupIconPresign(

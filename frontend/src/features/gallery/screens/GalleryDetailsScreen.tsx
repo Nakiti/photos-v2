@@ -130,6 +130,7 @@ const GalleryDetailsScreen = () => {
                 </View>
                 <Text style={styles.name}>{gallery.name}</Text>
                 <Text style={styles.meta}>Gallery</Text>
+                {!!gallery.description && <Text style={styles.description}>{gallery.description}</Text>}
               </View>
 
               {/* Actions */}
@@ -282,6 +283,14 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
     marginBottom: 4,
     textAlign: 'center',
+  },
+  description: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: '#666666',
+    textAlign: 'center',
+    marginTop: 8,
+    paddingHorizontal: 24,
   },
   meta: {
     fontSize: 12,

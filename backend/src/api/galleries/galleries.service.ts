@@ -6,7 +6,6 @@ import { buildMediaUrl, toMediaUrl } from '../../../libs/media.js';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import config from '../../../config/config.js';
 import {v4 as uuidv4} from "uuid"
-import { checkGalleryPermission } from './permission.service.js';
 import { broadcastGalleryUpdated } from '../../../libs/socket.manager.js';
 import { s3Client as s3 } from '../../../libs/s3.js';
 import { ownedImageKey, photoFileKeys, queueStoredFileDeletion } from '../../../libs/storedFiles.js';
@@ -22,6 +21,7 @@ export async function createGallery(
   ownerId: string,
   data: {
     name: string;
+    description?: string | undefined;
     type: 'GROUP' | 'EVENT';
     iconUrl?: string | null | undefined;
     startDate?: string | null | undefined;
@@ -29,7 +29,6 @@ export async function createGallery(
     location?: string | null | undefined;
     addPermission?: string;
     deletePermission?: string;
-    wantsIconUpload?: boolean | undefined;
     defaultTagId?: string | undefined;
     communityId?: string | undefined;
   }
@@ -37,12 +36,12 @@ export async function createGallery(
   // --- FIX 2 (Start): Destructure ALL fields ---
   const {
     name,
+    description,
     type,
     iconUrl,
     startDate,
     endDate,
     location,
-    wantsIconUpload,
     addPermission,
     deletePermission,
     communityId,
@@ -56,6 +55,7 @@ export async function createGallery(
     const gallery = await tx.gallery.create({
       data: {
         name,
+        description: description || null,
         type,
         iconUrl: iconUrl ?? null,
         startDate: startDate ? new Date(startDate) : null,
@@ -73,6 +73,7 @@ export async function createGallery(
       select: {
         id: true,
         name: true,
+        description: true,
         type: true,
         iconUrl: true,
         startDate: true,
@@ -129,11 +130,6 @@ export async function createGallery(
     community: undefined,
   };
 
-  if (wantsIconUpload) {
-    const { presignedUrl, finalUrl } = await generateIconPresignedUrl(ownerId, newGallery.id);
-    return { gallery: galleryBase, uploadInfo: { presignedUrl, finalUrl } };
-  }
-
   return { gallery: galleryBase };
 }
 
@@ -156,6 +152,7 @@ export async function getMyGalleries(userId: string) {
     select: {
       id: true,
       name: true,
+      description: true,
       type: true,
       iconUrl: true,
       startDate: true,
@@ -221,6 +218,7 @@ export async function getGalleryDetails(userId: string, galleryId: string) {
       // 1. Gallery fields
       id: true,
       name: true,
+      description: true,
       type: true,
       iconUrl: true,
       startDate: true,
@@ -307,7 +305,7 @@ export async function getGalleryById(galleryId: string) {
 export async function updateGallery(
   ownerId: string,
   galleryId: string,
-  data: Partial<{ name: string; iconUrl: string | null; startDate: string | null; endDate: string | null; location: string | null; defaultTagId?: string | null; description?: string }> & {
+  data: Partial<{ name: string; iconUrl: string | null; startDate: string | null; endDate: string | null; location: string | null; defaultTagId?: string | null; description?: string | null }> & {
     addPermission?: any;
     deletePermission?: any;
   }
@@ -316,6 +314,7 @@ export async function updateGallery(
     where: { id: galleryId },
     data: ({
       name: data.name,
+      ...(data.description !== undefined ? { description: data.description || null } : {}),
       ...(data.iconUrl !== undefined ? { iconUrl: data.iconUrl } : {}),
       ...(data.startDate !== undefined ? { startDate: data.startDate ? new Date(data.startDate) : null } : {}),
       ...(data.endDate !== undefined ? { endDate: data.endDate ? new Date(data.endDate) : null } : {}),
@@ -327,6 +326,7 @@ export async function updateGallery(
     select: {
       id: true,
       name: true,
+      description: true,
       type: true,
       iconUrl: true,
       startDate: true,
@@ -466,6 +466,7 @@ export async function joinGalleryByLink(userId: string, shareableLink: string) {
     select: {
       id: true,
       name: true,
+      description: true,
       type: true,
       iconUrl: true,
       startDate: true,
@@ -525,6 +526,7 @@ export async function getGalleriesByCommunityId(communityId: string) {
     select: {
       id: true,
       name: true,
+      description: true,
       type: true,
       iconUrl: true,
       startDate: true,
@@ -568,36 +570,33 @@ export async function getGalleriesByCommunityId(communityId: string) {
 }
 
 /**
+ * Create an upload URL for a gallery icon. The icon only changes once the client has
+ * uploaded the file and saved `finalUrl` through the gallery update.
  * @param userId - The ID of the user requesting the upload.
  * @param galleryId - The ID of the gallery to upload the icon for.
+ * @param contentType - The image type, which the upload must be sent with.
  * @returns An object with the presigned URL and the final URL.
  */
-export const generateIconPresignedUrl = async (userId: string, galleryId: string) => {
+export const generateIconPresignedUrl = async (
+  userId: string,
+  galleryId: string,
+  contentType: 'image/jpeg' | 'image/png' = 'image/jpeg',
+) => {
+  // Only the owner can save the new icon, so only the owner gets an upload URL
+  const gallery = await prisma.gallery.findUnique({ where: { id: galleryId }, select: { ownerId: true } });
+  if (!gallery) throw new Error('Not found');
+  if (gallery.ownerId !== userId) throw new Error('Forbidden');
 
-  await checkGalleryPermission(userId, galleryId, 'editPermission')
-
-  // 2. Generate Key and Command (similar to the avatar function)
-  const fileExtension = '.jpg'
-  const s3Key = `icons/${galleryId}-${uuidv4()}${fileExtension}`; 
-  const expiresIn = 60 * 5; 
-
+  const fileExtension = contentType === 'image/png' ? '.png' : '.jpg';
+  const s3Key = `icons/${galleryId}-${uuidv4()}${fileExtension}`;
   const command = new PutObjectCommand({
     Bucket: config.aws.s3Bucket,
     Key: s3Key,
-    ContentType: 'image/jpeg', 
+    ContentType: contentType,
   });
 
-  const presignedUrl = await getSignedUrl(s3, command, { expiresIn });
-
-  // 3. Generate Final URL (This is the permanent, cacheable URL)
-  const finalUrl = buildMediaUrl(s3Key);
-
-  await prisma.gallery.update({
-    where: { id: galleryId },
-    data: { iconUrl: finalUrl },
-  });
-
-  return { presignedUrl, finalUrl };
+  const presignedUrl = await getSignedUrl(s3, command, { expiresIn: 60 * 5 });
+  return { presignedUrl, finalUrl: buildMediaUrl(s3Key) };
 };
 
 /**
@@ -632,7 +631,7 @@ export async function transferOwnership(
       where: { id: galleryId },
       data: { ownerId: newOwnerId },
       select: {
-        id: true, name: true, type: true, iconUrl: true,
+        id: true, name: true, description: true, type: true, iconUrl: true,
         startDate: true, endDate: true, location: true,
         shareableLink: true, ownerId: true, communityId: true,
         addPermission: true, deletePermission: true,
@@ -727,6 +726,7 @@ export async function searchGalleries(
     select: {
       id: true,
       name: true,
+      description: true,
       type: true,
       iconUrl: true,
       startDate: true,
@@ -768,6 +768,7 @@ export async function searchGalleries(
   const galleriesWithCount = galleries.map((g) => ({
     id: g.id,
     name: g.name,
+    description: g.description,
     type: g.type,
     iconUrl: toMediaUrl(g.iconUrl),
     startDate: g.startDate,

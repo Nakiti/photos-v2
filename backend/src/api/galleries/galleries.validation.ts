@@ -4,9 +4,9 @@ import { z } from 'zod';
 export const createGallerySchema = z.object({
   body: z.object({
     name: z.string().min(2, 'Name is required').max(100, 'Name must be at most 100 characters'),
+    description: z.string().trim().max(500, 'Description must be at most 500 characters').optional(),
     type: z.enum(['GROUP', 'EVENT']),
     iconUrl: z.string().url().optional(),
-    wantsIconUpload: z.boolean().optional(),
     startDate: z.string().datetime().optional(),
     endDate: z.string().datetime().optional(),
     location: z.string().max(200).optional(),
@@ -19,6 +19,7 @@ export type CreateGalleryDto = z.infer<typeof createGallerySchema>['body'];
 export const updateGallerySchema = z.object({
   body: z.object({
     name: z.string().min(2).max(100).optional(),
+    description: z.string().trim().max(500, 'Description must be at most 500 characters').nullable().optional(),
     iconUrl: z.string().url().optional(),
     startDate: z.string().datetime().nullable().optional(),
     endDate: z.string().datetime().nullable().optional(),
@@ -42,6 +43,13 @@ export type TransferOwnershipDto = z.infer<typeof transferOwnershipSchema>['body
 export const joinByLinkSchema = z.object({
   params: z.object({
     shareableLink: z.string().min(1, 'shareableLink is required'),
+  }),
+});
+
+// The upload must use the content type the URL was signed for, so the client declares it.
+export const iconPresignSchema = z.object({
+  body: z.object({
+    contentType: z.enum(['image/jpeg', 'image/png']).optional().default('image/jpeg'),
   }),
 });
 
