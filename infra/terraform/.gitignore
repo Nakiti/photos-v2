@@ -6,11 +6,13 @@
 .terraform/
 
 # Your filled-in variable values (bucket names, secrets). Commit the .example only.
-terraform.tfvars
-*.auto.tfvars
+*.tfvars
 
 # Crash logs
 crash.log
 crash.*.log
 
 # Keep committed: *.tf, terraform.tfvars.example, and .terraform.lock.hcl
+
+# Saved plans contain secret values.
+*.tfplan
