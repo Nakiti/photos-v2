@@ -1,7 +1,20 @@
-import { Database, Q } from '@nozbe/watermelondb';
+import { Database, Model, Q } from '@nozbe/watermelondb';
 import Notification from '../../db/models/Notification';
 import User from '../../db/models/User';
 import { NotificationApi, GetNotificationsResponse } from '../api/notifications.service';
+
+const applyRemote = (record: Notification, remote: NotificationApi) => {
+  record.recipientId = remote.recipientId;
+  record.actorId = remote.actorId;
+  record.type = remote.type;
+  record.referenceId = remote.referenceId ?? undefined;
+  record.referenceType = remote.referenceType ?? undefined;
+  record.data = remote.data ? JSON.stringify(remote.data) : undefined;
+  record.isRead = remote.isRead;
+  // Read-only on the model, so set the raw columns.
+  (record as any)._raw.created_at = new Date(remote.createdAt).getTime();
+  (record as any)._raw.updated_at = new Date(remote.updatedAt).getTime();
+};
 
 /**
  * Sync notifications from the server with the local WatermelonDB.
@@ -15,7 +28,7 @@ export const syncNotifications = async (
   const usersCollection = database.collections.get<User>('users');
 
   const remoteNotifications = remote.notifications;
-  const remoteUserMap = new Map<string, any>();
+  const remoteUserMap = new Map<string, NotificationApi['actor']>();
   
   // Collect all unique actor IDs
   for (const notification of remoteNotifications) {
@@ -25,90 +38,70 @@ export const syncNotifications = async (
   }
   const remoteUserIds = Array.from(remoteUserMap.keys());
 
-  // Fetch existing users
-  const localUsers = await usersCollection
-    .query(Q.where('id', Q.oneOf(remoteUserIds)))
-    .fetch();
-  const localUserMap = new Map(localUsers.map((u: any) => [u.id, u]));
+  // Read and prepare inside the writer, so no other write can touch these records in between
+  await database.write(async () => {
+    // Fetch existing users
+    const localUsers = await usersCollection
+      .query(Q.where('id', Q.oneOf(remoteUserIds)))
+      .fetch();
+    const localUserMap = new Map(localUsers.map((u) => [u.id, u]));
 
-  // Fetch existing notifications
-  const notificationIds = remoteNotifications.map(n => n.id);
-  const localNotifications = await notificationsCollection
-    .query(Q.where('id', Q.oneOf(notificationIds)))
-    .fetch();
-  const localMap = new Map(localNotifications.map((n: any) => [n.id, n]));
+    // Fetch existing notifications
+    const notificationIds = remoteNotifications.map(n => n.id);
+    const localNotifications = await notificationsCollection
+      .query(Q.where('id', Q.oneOf(notificationIds)))
+      .fetch();
+    const localMap = new Map(localNotifications.map((n) => [n.id, n]));
 
-  const operations: any[] = [];
+    const operations: Model[] = [];
 
-  // Sync users (actors)
-  for (const [userId, remoteUser] of remoteUserMap.entries()) {
-    const localUser = localUserMap.get(userId);
-    if (localUser) {
-      // Update existing user
-      operations.push(
-        localUser.prepareUpdate((record: any) => {
-          record.name = remoteUser.name ?? record.name;
-          record.avatar_url = remoteUser.avatarUrl ?? record.avatar_url;
-          record.handle = remoteUser.handle ?? record.handle;
-        })
-      );
-    } else {
-      // Create new user
-      operations.push(
-        usersCollection.prepareCreate((record: any) => {
-          record._raw.id = remoteUser.id;
-          record.name = remoteUser.name;
-          record.avatar_url = remoteUser.avatarUrl;
-          record.handle = remoteUser.handle;
-        })
-      );
+    // Sync users (actors)
+    for (const [userId, remoteUser] of remoteUserMap.entries()) {
+      const localUser = localUserMap.get(userId);
+      if (localUser) {
+        // Update existing user
+        operations.push(
+          localUser.prepareUpdate((record) => {
+            record.name = remoteUser.name ?? record.name;
+            record.avatarUrl = remoteUser.avatarUrl ?? record.avatarUrl;
+            record.handle = remoteUser.handle ?? record.handle;
+          })
+        );
+      } else {
+        // Create new user
+        operations.push(
+          usersCollection.prepareCreate((record) => {
+            record._raw.id = remoteUser.id;
+            record.name = remoteUser.name ?? undefined;
+            record.avatarUrl = remoteUser.avatarUrl ?? undefined;
+            record.handle = remoteUser.handle;
+          })
+        );
+      }
     }
-  }
 
-  // Sync notifications
-  for (const remote of remoteNotifications) {
-    const local = localMap.get(remote.id);
-    const dataJson = remote.data ? JSON.stringify(remote.data) : null;
+    // Sync notifications
+    for (const remoteNotification of remoteNotifications) {
+      const local = localMap.get(remoteNotification.id);
 
-    if (local) {
-      // Update existing notification
-      operations.push(
-        local.prepareUpdate((record: any) => {
-          record.recipient_id = remote.recipientId;
-          record.actor_id = remote.actorId;
-          record.type = remote.type;
-          record.reference_id = remote.referenceId ?? null;
-          record.reference_type = remote.referenceType ?? null;
-          record.data = dataJson;
-          record.is_read = remote.isRead;
-          record.updated_at = new Date(remote.updatedAt).getTime();
-        })
-      );
-    } else {
-      // Create new notification
-      operations.push(
-        notificationsCollection.prepareCreate((record: any) => {
-          record._raw.id = remote.id;
-          record.recipient_id = remote.recipientId;
-          record.actor_id = remote.actorId;
-          record.type = remote.type;
-          record.reference_id = remote.referenceId ?? null;
-          record.reference_type = remote.referenceType ?? null;
-          record.data = dataJson;
-          record.is_read = remote.isRead;
-          record.created_at = new Date(remote.createdAt).getTime();
-          record.updated_at = new Date(remote.updatedAt).getTime();
-        })
-      );
+      if (local) {
+        // Update existing notification
+        operations.push(
+          // Also repairs rows saved by versions that lost these fields.
+          local.prepareUpdate((record) => applyRemote(record, remoteNotification))
+        );
+      } else {
+        // Create new notification
+        operations.push(
+          notificationsCollection.prepareCreate((record) => {
+            record._raw.id = remoteNotification.id;
+            applyRemote(record, remoteNotification);
+          })
+        );
+      }
     }
-  }
 
-  // Execute all operations in a batch
-  if (operations.length > 0) {
-    await database.write(async () => {
-      await database.batch(...operations);
-    });
-  }
+    // Execute all operations in a batch
+    await database.batch(...operations);
+  });
 };
-
-

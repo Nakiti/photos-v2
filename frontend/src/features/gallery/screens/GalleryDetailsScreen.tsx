@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback } from 'react';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import {
   View,
@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useDeleteGallery, useGallery, useLocalGallery } from '../../../hooks/useGalleryData';
-import { useLeaveGallery, useUpdateMyMembership } from '../../../hooks/useMembershipData';
+import { useLeaveGallery, useMyMembership, useUpdateMyMembership } from '../../../hooks/useMembershipData';
 import { useAuth } from '../../../hooks/useAuth';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import FastImage from 'react-native-fast-image';
@@ -60,6 +60,8 @@ const GalleryDetailsScreen = () => {
   const { gallery } = useGallery(galleryId);
   const isLoading = !gallery;
   const { mutate: updateMembership } = useUpdateMyMembership();
+  const { data: myMembership } = useMyMembership(galleryId);
+  const isMuted = myMembership?.isMuted ?? false;
   const { user } = useAuth();
   const deleteGalleryMutation = useDeleteGallery();
   const leaveGalleryMutation = useLeaveGallery();
@@ -68,20 +70,10 @@ const GalleryDetailsScreen = () => {
     queryClient.invalidateQueries({ queryKey: ['gallery', galleryId, 'meta'] });
   }, [queryClient, galleryId]);
 
-  const [isMuted, setIsMuted] = useState(false);
-
   const isOwner = gallery?.ownerId === user?.id;
 
-  useEffect(() => {
-    if (gallery && typeof (gallery as any).is_muted === 'boolean') {
-      setIsMuted((gallery as any).is_muted);
-    }
-  }, [gallery]);
-
   const handleMutePress = () => {
-    const next = !isMuted;
-    setIsMuted(next);
-    updateMembership({ galleryId, isMuted: next }, { onError: () => setIsMuted(!next) });
+    updateMembership({ galleryId, isMuted: !isMuted });
   };
 
   const confirmAndDeleteGallery = () => {
