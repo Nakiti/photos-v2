@@ -22,10 +22,9 @@ const SingleImage = ({ imageSize, images, item, index, galleryId, selectedTagId 
 
     /**
      * Renders the appropriate icon based on the upload status.
-     * - 0: Queued for upload (offline)
-     * - 1: Currently uploading
-     * - 2: Upload successful (no icon)
-     * - -1: Upload failed
+     * - 1: Synced (no icon)
+     * - 0: Waiting, uploading or retrying
+     * - -1: Failed and will not be retried
      */
    const renderUploadStatusIcon = () => {
       // 1 means 'synced' in your GalleryScreen logic, so we hide the icon
@@ -43,6 +42,14 @@ const SingleImage = ({ imageSize, images, item, index, galleryId, selectedTagId 
           );
       }
       
+      if (item.is_uploaded === -1) {
+          return (
+             <View style={[styles.iconOverlay, styles.iconOverlayFailed]}>
+                <Icon name="alert" size={10} color="#fff" />
+             </View>
+          );
+      }
+
       return null;
    };
 
@@ -105,6 +112,9 @@ const styles = StyleSheet.create({
       width: '100%',
       height: '100%',
       resizeMode: 'cover', 
+   },
+   iconOverlayFailed: {
+      backgroundColor: '#dc2626',
    },
    iconOverlay: {
       position: "absolute",

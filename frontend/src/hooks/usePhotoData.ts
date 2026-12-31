@@ -1,411 +1,158 @@
 import { useDatabase } from "@nozbe/watermelondb/react";
 import { useMutation } from "@tanstack/react-query";
-import { useAuth } from "./useAuth";
-import {v4 as uuid} from "uuid"
-import Photo from "../db/models/Photo";
-import { uploadPhotoFlow } from "../services/api/photos.service";
-import { useState, useEffect, useRef } from "react";
-import { updateOptimisticPhoto } from "../services/sync/photos.sync";
-import { recordLocalAttempt, findAttemptByPhotoId, markAttemptConfirmed, markAttemptRejected, checkLocalUploadLimit } from "../services/rateLimit.service";
-import Gallery from "../db/models/Gallery";
-import { Q } from "@nozbe/watermelondb";
+import { useEffect, useMemo } from "react";
+import { Database } from "@nozbe/watermelondb";
 import ImageResizer from 'react-native-image-resizer';
 import RNFS from 'react-native-fs';
+import { v4 as uuid } from "uuid"
+import Photo from "../db/models/Photo";
 import PhotoTag from "../db/models/PhotoTag";
-import NetInfo from "@react-native-community/netinfo";
-import { getPreferences } from "../services/preferences.service";
+import { prepareLocalAttempt } from "../services/rateLimit.service";
+import {
+  IMAGE_FORMAT,
+  THUMB_IMAGE_QUALITY,
+  THUMB_IMAGE_WIDTH,
+  UploadQueue,
+} from "../services/uploadQueue.service";
+import { useAuthStore } from "../stores/auth.store";
+import { useAuth } from "./useAuth";
 
-// Define our quality settings
-const FULL_IMAGE_WIDTH = 1920; // Max width/height for "full" image
-const FULL_IMAGE_QUALITY = 90; // High quality
-const THUMB_IMAGE_WIDTH = 400; // Max width/height for "thumbnail"
-const THUMB_IMAGE_QUALITY = 80; // Good enough quality
-const IMAGE_FORMAT = 'JPEG';
+// Copying and resizing full-size photos is memory-heavy, so large selections
+// are worked through a few at a time.
+const IMPORT_CONCURRENCY = 3;
+
+type ImportedPhoto = { path: string; localUri: string; thumbnailUri: string };
 
 /**
- * Hook for creating a new photo.
- * This implements the "Optimistic UI" (Outbox) pattern.
+ * Copies a picked or captured file to Documents so it survives restarts and
+ * cache eviction, and makes a thumbnail to show until the upload completes.
  */
-export const useCreateOptimisticPhoto = () => {
-    const database = useDatabase();
-    const { user } = useAuth();
+const importPhoto = async (sourceUri: string): Promise<ImportedPhoto> => {
+  const path = `${RNFS.DocumentDirectoryPath}/photo_${uuid()}.jpg`;
+  const localUri = `file://${path}`;
+  try {
+    await RNFS.copyFile(sourceUri.replace(/^file:\/\//, ''), path);
+    const thumbnail = await ImageResizer.createResizedImage(
+      localUri, THUMB_IMAGE_WIDTH, THUMB_IMAGE_WIDTH, IMAGE_FORMAT, THUMB_IMAGE_QUALITY, 0, undefined
+    );
+    return { path, localUri, thumbnailUri: thumbnail?.uri ?? localUri };
+  } catch (error) {
+    RNFS.unlink(path).catch(() => {});
+    throw error;
+  }
+};
 
-    return useMutation({
-      mutationFn: async (variables: { galleryId: string; localUri: string, tagIds: string[] }) => {
-        const { galleryId, localUri, tagIds } = variables;
-        if (!user) throw new Error('User not authenticated');
-
-        try {
-          // Copy the picker's temporary file to Documents so it survives app
-          // restarts and OS cache eviction. Resize for upload happens at upload time.
-          // Resize a display thumbnail now so the gallery shows something immediately.
-          const temporaryId = uuid();
-          const destPath = `${RNFS.DocumentDirectoryPath}/photo_${temporaryId}.jpg`;
-          await RNFS.copyFile(localUri.replace(/^file:\/\//, ''), destPath);
-          const persistedUri = `file://${destPath}`;
-
-          const displayThumb = await ImageResizer.createResizedImage(
-            persistedUri, THUMB_IMAGE_WIDTH, THUMB_IMAGE_WIDTH, IMAGE_FORMAT, THUMB_IMAGE_QUALITY, 0, undefined
-          );
-
-          await database.write(async () => {
-            const photosCollection = database.collections.get<Photo>('photos');
-            const photoTagsCollection = database.collections.get<PhotoTag>('photo_tags');
-
-            const newPhotoOp = photosCollection.prepareCreate(record => {
-              record._raw.id = temporaryId;
-              record.galleryId = galleryId;
-              record.uploaderId = user.id;
-              record.localUri = persistedUri;
-              record.localThumbnailUri = displayThumb?.uri ?? persistedUri;
-              record.status = 'queued';
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              (record as any)._raw.created_at = Date.now();
-            });
-
-            const tagOperations = tagIds.map(tagId =>
-              photoTagsCollection.prepareCreate(record => {
-                record.photoId = temporaryId;
-                record.tagId = tagId;
-              })
-            );
-
-            await database.batch(newPhotoOp, ...tagOperations);
-          });
-
-          // Record the upload attempt for rate limiting
-          await recordLocalAttempt(database, galleryId, user.id, temporaryId);
-
-        } catch (error) {
-          console.error("Failed to create optimistic photo record:", error);
-          throw error;
-        }
-      },
-      onError: (error) => {
-        console.error("Failed to create optimistic photo record:", error);
-      },
-    });
-  };
-
-  /**
-   * Hook for creating multiple photos in a single batch operation.
-   * More efficient than calling useCreateOptimisticPhoto multiple times.
-   * Executes a single database batch write; resizing happens at upload time.
-   */
-  export const useCreateOptimisticPhotos = () => {
-    const database = useDatabase();
-    const { user } = useAuth();
-
-    return useMutation({
-      mutationFn: async (variables: {
-        galleryId: string;
-        localUris: string[];
-        tagIds: string[]
-      }) => {
-        const { galleryId, localUris, tagIds } = variables;
-        if (!user) throw new Error('User not authenticated');
-        if (localUris.length === 0) return { count: 0 };
-
-        try {
-          // Copy each picker temp file to Documents so it survives app restarts
-          // and OS cache eviction. Also resize a display thumbnail immediately
-          // so the gallery shows something before the upload completes.
-          const createdPaths: string[] = [];
-          let persistedEntries: { persistedUri: string; thumbUri: string }[];
-          try {
-            persistedEntries = await Promise.all(
-              localUris.map(async (localUri) => {
-                const destPath = `${RNFS.DocumentDirectoryPath}/photo_${uuid()}.jpg`;
-                await RNFS.copyFile(localUri.replace(/^file:\/\//, ''), destPath);
-                createdPaths.push(destPath);
-                const persistedUri = `file://${destPath}`;
-                const thumb = await ImageResizer.createResizedImage(
-                  persistedUri, THUMB_IMAGE_WIDTH, THUMB_IMAGE_WIDTH, IMAGE_FORMAT, THUMB_IMAGE_QUALITY, 0, undefined
-                );
-                return { persistedUri, thumbUri: thumb?.uri ?? persistedUri };
-              })
-            );
-          } catch (copyError) {
-            await Promise.allSettled(createdPaths.map(p => RNFS.unlink(p)));
-            throw copyError;
-          }
-
-          const photosCollection = database.collections.get<Photo>('photos');
-          const photoTagsCollection = database.collections.get<PhotoTag>('photo_tags');
-          const operations: any[] = [];
-          const temporaryIds: string[] = [];
-
-          for (let i = 0; i < persistedEntries.length; i++) {
-            const { persistedUri, thumbUri } = persistedEntries[i];
-            const temporaryId = uuid();
-            temporaryIds.push(temporaryId);
-
-            const newPhotoOp = photosCollection.prepareCreate(record => {
-              record._raw.id = temporaryId;
-              record.galleryId = galleryId;
-              record.uploaderId = user.id;
-              record.localUri = persistedUri;
-              record.localThumbnailUri = thumbUri;
-              record.status = 'queued';
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              (record as any)._raw.created_at = Date.now();
-            });
-            operations.push(newPhotoOp);
-
-            const tagOperations = tagIds.map(tagId =>
-              photoTagsCollection.prepareCreate(record => {
-                record.photoId = temporaryId;
-                record.tagId = tagId;
-              })
-            );
-            operations.push(...tagOperations);
-          }
-
-          await database.write(async () => {
-            await database.batch(...operations);
-          });
-
-          await Promise.all(
-            temporaryIds.map(id => recordLocalAttempt(database, galleryId, user.id, id))
-          );
-
-          console.log(`[Batch] Created ${persistedEntries.length} optimistic photos`);
-          return { count: localUris.length };
-        } catch (error) {
-          console.error("Failed to create optimistic photos:", error);
-          throw error;
-        }
-      },
-      onError: (error) => {
-        console.error("Failed to create optimistic photos:", error);
-      },
-    });
-  };
-
-  /**
- * Hook to manage the actual upload queue.
- * This hook should be called from a high-level component (like GalleryScreen or App).
- * It will find queued photos and attempt to upload them.
+/**
+ * Imports files and queues them for upload in one database batch. Files that
+ * can't be imported are counted in `failed`; it only throws if none could be.
  */
-const UPLOAD_CONCURRENCY = 3;
-
-export const usePhotoUploadQueue = () => {
-    const database = useDatabase();
-    const [queuedPhotos, setQueuedPhotos] = useState<Photo[]>([]);
-    const [syncOverCellular, setSyncOverCellular] = useState(false);
-    const [connectionType, setConnectionType] = useState<string | null>(null);
-    const activeUploadsRef = useRef(0);
-    // Track photos currently being processed to prevent double-firing on rapid emissions
-    const inFlightIdsRef = useRef<Set<string>>(new Set());
-    // Exponential backoff: track next-allowed retry time per photo ID
-    const retryDelayRef = useRef<Map<string, number>>(new Map());
-    const retryNotBeforeRef = useRef<Map<string, number>>(new Map());
-
-    // Load cellular preference once on mount
-    useEffect(() => {
-      getPreferences().then(prefs => setSyncOverCellular(prefs.syncOverCellular));
-    }, []);
-
-    // Subscribe to network type changes so the queue re-evaluates when connectivity changes
-    useEffect(() => {
-      NetInfo.fetch().then(state => setConnectionType(state.type));
-      const unsubscribe = NetInfo.addEventListener(state => setConnectionType(state.type));
-      return unsubscribe;
-    }, []);
-
-    // 1. Observe photos that need uploading (includes sync_pending for rate-limit retry)
-    useEffect(() => {
-      const photosCollection = database.collections.get<Photo>('photos');
-      const query = photosCollection.query(
-        Q.where('status', Q.oneOf(['queued', 'upload_failed', 'sync_pending']))
-      );
-      const subscription = query.observe().subscribe(setQueuedPhotos);
-      return () => subscription.unsubscribe();
-    }, [database]);
-  
-    // 2. Define the mutation that does the uploading
-    const { mutate: processUpload } = useMutation({
-      mutationFn: async (photo: Photo) => {
-        // Pre-check local rate limit before wasting S3 bandwidth
-        const galleriesCollection = database.collections.get<Gallery>('galleries');
-        const gallery = await galleriesCollection.find(photo.galleryId).catch(() => null);
-        const limitPerHour = gallery?.uploadLimitPerHour || 200;
-
-        const { allowed: localAllowed, currentCount } = await checkLocalUploadLimit(
-          database, photo.galleryId, photo.uploaderId, limitPerHour
-        );
-        console.log(`[UploadQueue] rate check photo=${photo.id} allowed=${localAllowed} count=${currentCount}/${limitPerHour}`);
-
-        if (!localAllowed) {
-          const retryAfter = Date.now() + 60 * 60 * 1000;
-          console.log(`[UploadQueue] rate limit hit photo=${photo.id} gallery=${photo.galleryId} — deferring to sync_pending`);
-          await database.write(async () => {
-            await photo.update(record => {
-              record.status = 'sync_pending';
-              record.retryAfter = retryAfter;
-            });
-          });
-          throw Object.assign(new Error('Upload rate limit exceeded'), { response: { status: 429 } });
-        }
-
-        // Set status to 'uploading'
-        console.log(`[UploadQueue] status queued→uploading photo=${photo.id}`);
-        await database.write(async () => {
-          await photo.update(record => {
-            record.status = 'uploading';
-          });
-        });
-
-        const photoTagsCollection = database.collections.get<PhotoTag>('photo_tags')
-        const tags = await photoTagsCollection.query(Q.where('photo_id', photo.id)).fetch()
-        const tagIds = tags.map(t => t.tagId)
-
-        // console.log("photo before upoad queue ", photo)
-
-        // Capture the original asset URI stored at queue time
-        const originalUri = photo.localUri;
-
-        if (!originalUri) {
-          console.error(`[UploadQueue] photo ${photo.id} missing localUri — skipping`);
-          await database.write(async () => {
-            await photo.update(record => { record.status = 'upload_failed'; });
-          });
-          throw new Error('Missing local file URI');
-        }
-
-        // Resize immediately before upload so temp files are never persisted
-        // across app sessions and can't be evicted by the OS.
-        const prefs = await getPreferences();
-        const fullWidth = prefs.uploadQuality === 'original' ? 4032 : FULL_IMAGE_WIDTH;
-        const fullQuality = prefs.uploadQuality === 'original' ? 100 : FULL_IMAGE_QUALITY;
-        console.log(`[UploadQueue] resizing photo=${photo.id} quality=${prefs.uploadQuality}`);
-        const [fullImage, thumbnail] = await Promise.all([
-          ImageResizer.createResizedImage(originalUri, fullWidth, fullWidth, IMAGE_FORMAT, fullQuality, 0, undefined),
-          ImageResizer.createResizedImage(originalUri, THUMB_IMAGE_WIDTH, THUMB_IMAGE_WIDTH, IMAGE_FORMAT, THUMB_IMAGE_QUALITY, 0, undefined),
-        ]);
-
-        if (!fullImage?.uri || !thumbnail?.uri) {
-          await database.write(async () => {
-            await photo.update(record => { record.status = 'upload_failed'; });
-          });
-          throw new Error('Image resizing failed');
-        }
-
-        const fullUri = fullImage.uri;
-        const thumbUri = thumbnail.uri;
-
-        try {
-          console.log(`[UploadQueue] uploading photo ${photo.id} gallery=${photo.galleryId}`);
-          const finalPhoto = await uploadPhotoFlow(
-              photo.galleryId,
-              fullUri,
-              thumbUri,
-              tagIds,
-              photo.id, // clientId for socket deduplication
-              async (s3Key) => {
-                await database.write(async () => {
-                  await photo.update(record => { record.s3Key = s3Key; });
-                });
-              },
-          );
-          console.log(`[UploadQueue] upload succeeded photo=${photo.id} finalId=${finalPhoto.id}`);
-
-          // Sync the final data
-          await updateOptimisticPhoto(database, photo.id, finalPhoto);
-
-          // Mark attempt as confirmed
-          const attempt = await findAttemptByPhotoId(database, photo.id);
-          if (attempt) {
-            await markAttemptConfirmed(database, attempt.id, photo.id);
-          }
-
-          // Successful upload — clear backoff state
-          retryDelayRef.current.delete(photo.id);
-          retryNotBeforeRef.current.delete(photo.id);
-
-          // Clean up: resized temp files and the persisted Documents copy
-          RNFS.unlink(fullUri).catch(() => {});
-          RNFS.unlink(thumbUri).catch(() => {});
-          RNFS.unlink(originalUri.replace(/^file:\/\//, '')).catch(() => {});
-        } catch (uploadError: any) {
-          console.error(`[UploadQueue] upload failed photo=${photo.id}:`, uploadError?.message ?? uploadError, uploadError?.response?.status ? `HTTP ${uploadError.response.status}` : '');
-          // Check if it's a 429 rate limit error
-          if (uploadError?.response?.status === 429) {
-            const retryAfterHeader = uploadError.response?.headers?.['retry-after'];
-            const retryAfter = retryAfterHeader 
-              ? Date.now() + (parseInt(retryAfterHeader, 10) * 1000)
-              : Date.now() + (60 * 60 * 1000); // Default to 1 hour
-
-            // Mark attempt as rejected
-            const attempt = await findAttemptByPhotoId(database, photo.id);
-            if (attempt) {
-              await markAttemptRejected(database, attempt.id, retryAfter);
-            }
-
-            // Set photo status to sync_pending
-            await database.write(async () => {
-              await photo.update(record => {
-                record.status = 'sync_pending';
-                record.retryAfter = retryAfter;
-              });
-            });
-
-            throw uploadError; // Re-throw to trigger onError
-          } else {
-            // Other errors: mark as upload_failed with exponential backoff
-            const prevDelay = retryDelayRef.current.get(photo.id) || 1000;
-            const nextDelay = Math.min(30000, prevDelay * 2);
-            retryDelayRef.current.set(photo.id, nextDelay);
-            retryNotBeforeRef.current.set(photo.id, Date.now() + nextDelay);
-
-            await database.write(async () => {
-              await photo.update(record => {
-                record.status = 'upload_failed';
-              });
-            });
-            throw uploadError;
-          }
-        }
-      },
-      onError: async (error, photo) => {
-        console.error(`Failed to upload photo ${photo.id}:`, error);
-        // Backoff state already set in mutationFn
+const queuePhotos = async (
+  database: Database,
+  { galleryId, userId, sourceUris, tagIds }:
+    { galleryId: string; userId: string; sourceUris: string[]; tagIds: string[] },
+): Promise<{ count: number; failed: number }> => {
+  const imported: (ImportedPhoto | null)[] = sourceUris.map(() => null);
+  let lastError: unknown;
+  let next = 0;
+  const importNext = async () => {
+    while (next < sourceUris.length) {
+      const index = next++;
+      try {
+        imported[index] = await importPhoto(sourceUris[index]);
+      } catch (error) {
+        console.error('Failed to import photo:', error);
+        lastError = error;
       }
-    });
-  
-    // 3. Process the queue when it changes — up to UPLOAD_CONCURRENCY in parallel
-    useEffect(() => {
-      const now = Date.now();
-      const blockedByCellular = connectionType === 'cellular' && !syncOverCellular;
-      const pendingPhotos = queuedPhotos.filter(p => {
-        if (p.status === 'queued') return !blockedByCellular;
-        if (p.status === 'upload_failed') {
-          const notBefore = retryNotBeforeRef.current.get(p.id) || 0;
-          return now >= notBefore;
-        }
-        if (p.status === 'sync_pending') {
-          return !p.retryAfter || p.retryAfter <= now;
-        }
-        return false;
+    }
+  };
+  await Promise.all(Array.from({ length: IMPORT_CONCURRENCY }, importNext));
+
+  const ready = imported.filter((photo): photo is ImportedPhoto => photo !== null);
+  if (ready.length === 0) throw lastError;
+
+  try {
+    await database.write(async () => {
+      const operations = ready.flatMap(({ localUri, thumbnailUri }) => {
+        const temporaryId = uuid();
+        return [
+          database.collections.get<Photo>('photos').prepareCreate(record => {
+            record._raw.id = temporaryId;
+            record.galleryId = galleryId;
+            record.uploaderId = userId;
+            record.localUri = localUri;
+            record.localThumbnailUri = thumbnailUri;
+            record.status = 'queued';
+            (record as any)._raw.created_at = Date.now();
+          }),
+          ...tagIds.map(tagId =>
+            database.collections.get<PhotoTag>('photo_tags').prepareCreate(record => {
+              record.photoId = temporaryId;
+              record.tagId = tagId;
+            })
+          ),
+          prepareLocalAttempt(database, galleryId, userId, temporaryId),
+        ];
       });
+      await database.batch(...operations);
+    });
+  } catch (error) {
+    ready.forEach(({ path }) => { RNFS.unlink(path).catch(() => {}); });
+    throw error;
+  }
+  return { count: ready.length, failed: sourceUris.length - ready.length };
+};
 
-      const slots = UPLOAD_CONCURRENCY - activeUploadsRef.current;
-      const toProcess = pendingPhotos
-        .filter(p => !inFlightIdsRef.current.has(p.id))
-        .slice(0, Math.max(0, slots));
+/** Queues a single photo for upload and shows it in the gallery immediately. */
+export const useCreateOptimisticPhoto = () => {
+  const database = useDatabase();
+  const { user } = useAuth();
 
-      if (toProcess.length > 0) {
-        console.log(`[UploadQueue] ${pendingPhotos.length} pending, ${activeUploadsRef.current} active — starting ${toProcess.length}`);
-        toProcess.forEach(photo => {
-          inFlightIdsRef.current.add(photo.id);
-          activeUploadsRef.current++;
-          processUpload(photo, {
-            onSettled: () => {
-              inFlightIdsRef.current.delete(photo.id);
-              activeUploadsRef.current--;
-            },
-          });
-        });
-      }
-    }, [queuedPhotos, processUpload, connectionType, syncOverCellular]);
-  };
+  return useMutation({
+    mutationFn: async ({ galleryId, localUri, tagIds }: { galleryId: string; localUri: string; tagIds: string[] }) => {
+      if (!user) throw new Error('User not authenticated');
+      await queuePhotos(database, { galleryId, userId: user.id, sourceUris: [localUri], tagIds });
+    },
+    onError: (error) => {
+      console.error("Failed to create optimistic photo record:", error);
+    },
+  });
+};
+
+/**
+ * Queues several photos for upload. Resolves with how many were queued and how
+ * many files couldn't be read, so the caller can tell the user.
+ */
+export const useCreateOptimisticPhotos = () => {
+  const database = useDatabase();
+  const { user } = useAuth();
+
+  return useMutation({
+    mutationFn: async ({ galleryId, localUris, tagIds }: { galleryId: string; localUris: string[]; tagIds: string[] }) => {
+      if (!user) throw new Error('User not authenticated');
+      if (localUris.length === 0) return { count: 0, failed: 0 };
+      return queuePhotos(database, { galleryId, userId: user.id, sourceUris: localUris, tagIds });
+    },
+    onError: (error) => {
+      console.error("Failed to create optimistic photos:", error);
+    },
+  });
+};
+
+/**
+ * Runs the upload queue for the signed-in user.
+ * Mount once, in a component that lives as long as the app (App.tsx).
+ */
+export const usePhotoUploadQueue = () => {
+  const database = useDatabase();
+  const userId = useAuthStore(state => (state.isAuthenticated ? state.user?.id ?? null : null));
+  const queue = useMemo(() => new UploadQueue(database), [database]);
+
+  useEffect(() => {
+    queue.start();
+    return () => queue.stop();
+  }, [queue]);
+
+  useEffect(() => {
+    queue.setUser(userId);
+  }, [queue, userId]);
+};

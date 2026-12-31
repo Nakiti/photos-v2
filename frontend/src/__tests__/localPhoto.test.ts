@@ -21,7 +21,7 @@ const setup = async (status: string) => {
 beforeEach(() => jest.clearAllMocks());
 
 describe('discardUnsyncedPhoto', () => {
-  it.each(['queued', 'sync_pending', 'upload_failed'])('removes a %s photo, its rows and files', async status => {
+  it.each(['queued', 'sync_pending', 'upload_failed', 'failed_permanent'])('removes a %s photo, its rows and files', async status => {
     const { db, counts } = await setup(status);
     expect(await discardUnsyncedPhoto(db, 'p1')).toBe(true);
     expect(await counts()).toEqual([0, 0, 0]);

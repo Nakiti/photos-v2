@@ -15,6 +15,7 @@ import { useDatabase } from '@nozbe/watermelondb/react';
 import { Q } from '@nozbe/watermelondb';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import User from '../../../db/models/User';
+import Photo from '../../../db/models/Photo';
 
 type GalleryImage = {
   id?: string;
@@ -137,6 +138,18 @@ const GalleryScreen = () => {
     return map;
   }, [usersWithNames]);
 
+  // The photo list only re-emits when photos are added or removed, so watch for
+  // uploads that have failed for good separately.
+  const [failedIds, setFailedIds] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    const subscription = database.collections
+      .get<Photo>('photos')
+      .query(Q.where('gallery_id', galleryId), Q.where('status', 'failed_permanent'))
+      .observe()
+      .subscribe(failed => setFailedIds(new Set(failed.map(p => p.id))));
+    return () => subscription.unsubscribe();
+  }, [database, galleryId]);
+
   const images: GalleryImage[] = useMemo(() => {
     const real = (photos || [])
       .map((p: any) => ({
@@ -144,7 +157,7 @@ const GalleryScreen = () => {
         fullsize: p.s3Url || p.localUri || '',
         thumbnail: p.thumbnailUri || p.localThumbnailUri || '',
         localThumbnailUri: p.localThumbnailUri || '',
-        is_uploaded: p.status === 'synced' ? 1 : 0,
+        is_uploaded: p.status === 'synced' ? 1 : failedIds.has(p.id) ? -1 : 0,
         uploaderId: p.uploaderId,
         uploaderInitials: initialsMap.get(p.uploaderId) ?? '',
       }))
@@ -164,7 +177,7 @@ const GalleryScreen = () => {
     // }
 
     return real;
-  }, [photos, initialsMap]);
+  }, [photos, initialsMap, failedIds]);
 
   // Handlers
   const handlePressHeader = () => navigation.navigate('GalleryDetails', { galleryId });
@@ -175,7 +188,20 @@ const GalleryScreen = () => {
   const handlePressUpload = () => {
     pickImages({ quality: 1.0, selectionLimit: 0 }, assets => {
       const uris = assets.map(a => a.uri);
-      createOptimisticPhotos({ galleryId, localUris: uris, tagIds: [] });
+      createOptimisticPhotos(
+        { galleryId, localUris: uris, tagIds: [] },
+        {
+          onSuccess: ({ failed }) => {
+            if (failed > 0) {
+              Alert.alert(
+                'Some photos were not added',
+                `${failed} of ${uris.length} photos could not be read. Please try adding them again.`,
+              );
+            }
+          },
+          onError: () => Alert.alert('Could not add photos', 'Please try again.'),
+        },
+      );
     });
   };
 

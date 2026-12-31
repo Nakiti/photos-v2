@@ -1,187 +1,105 @@
 import { Database, Q } from '@nozbe/watermelondb';
 import PhotoAttempt from '../db/models/PhotoAttempt';
-import Photo from '../db/models/Photo';
 
-const UPLOAD_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+export const UPLOAD_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+export const DEFAULT_UPLOAD_LIMIT = 200; // matches the server default
+
+const attemptsOf = (database: Database) =>
+  database.collections.get<PhotoAttempt>('photo_attempts');
 
 /**
- * Checks if a user has exceeded their local upload limit for a gallery.
- * @param database - WatermelonDB instance
- * @param galleryId - Gallery ID
- * @param userId - User ID
- * @param limit - Upload limit per hour (defaults to 10)
- * @returns Object with allowed status, current count, and limit
+ * Times (oldest first) of this user's completed uploads to a gallery within the
+ * window. Waiting photos are not included: they haven't used any of the limit.
  */
-export async function checkLocalUploadLimit(
+export async function getConfirmedUploadTimes(
   database: Database,
   galleryId: string,
   userId: string,
-  limit: number = 200
-): Promise<{ allowed: boolean; currentCount: number; limit: number }> {
-  const attemptsCollection = database.collections.get<PhotoAttempt>('photo_attempts');
-  const now = Date.now();
-  const oneHourAgo = now - UPLOAD_WINDOW_MS;
-
-  // Query for attempts within the last hour that aren't rejected
-  const attempts = await attemptsCollection
+): Promise<number[]> {
+  const attempts = await attemptsOf(database)
     .query(
-      Q.and(
-        Q.where('gallery_id', galleryId),
-        Q.where('user_id', userId),
-        Q.where('attempted_at', Q.gte(oneHourAgo)),
-        Q.or(
-          Q.where('status', 'pending'),
-          Q.where('status', 'confirmed')
-        )
-      )
+      Q.where('gallery_id', galleryId),
+      Q.where('user_id', userId),
+      Q.where('status', 'confirmed'),
+      Q.where('attempted_at', Q.gt(Date.now() - UPLOAD_WINDOW_MS)),
     )
     .fetch();
-
-  const currentCount = attempts.length;
-  const allowed = currentCount < limit;
-
-  return {
-    allowed,
-    currentCount,
-    limit,
-  };
+  return attempts.map(attempt => attempt.attemptedAt).sort((a, b) => a - b);
 }
 
-/**
- * Records a local upload attempt.
- * @param database - WatermelonDB instance
- * @param galleryId - Gallery ID
- * @param userId - User ID
- * @param photoId - Optional photo ID to link the attempt
- * @returns The created PhotoAttempt record
- */
-export async function recordLocalAttempt(
+/** Prepares a pending attempt, to be saved in the same batch as its photo. */
+export function prepareLocalAttempt(
   database: Database,
   galleryId: string,
   userId: string,
-  photoId?: string
-): Promise<PhotoAttempt> {
-  const attemptsCollection = database.collections.get<PhotoAttempt>('photo_attempts');
-  
-  return database.write(async () => {
-    return attemptsCollection.create((record) => {
+  photoId: string,
+): PhotoAttempt {
+  return attemptsOf(database).prepareCreate(record => {
+    record.galleryId = galleryId;
+    record.userId = userId;
+    record.attemptedAt = Date.now();
+    record.status = 'pending';
+    record.photoId = photoId;
+  });
+}
+
+const findAttemptByPhotoId = async (database: Database, photoId: string) => {
+  const attempts = await attemptsOf(database).query(Q.where('photo_id', photoId)).fetch();
+  return attempts[0] ?? null;
+};
+
+/**
+ * Counts a finished upload against the limit, timed from now because that is
+ * when the server counts it. Creates the attempt if it was already cleaned up.
+ */
+export async function confirmAttemptForPhoto(
+  database: Database,
+  galleryId: string,
+  userId: string,
+  photoId: string,
+): Promise<void> {
+  await database.write(async () => {
+    const existing = await findAttemptByPhotoId(database, photoId);
+    const confirm = (record: PhotoAttempt) => {
       record.galleryId = galleryId;
       record.userId = userId;
-      record.attemptedAt = Date.now();
-      record.status = 'pending';
-      if (photoId) {
-        record.photoId = photoId;
-      }
-    });
-  });
-}
-
-/**
- * Marks an attempt as confirmed (successfully uploaded).
- * @param database - WatermelonDB instance
- * @param attemptId - PhotoAttempt record ID
- * @param photoId - Photo ID to link
- */
-export async function markAttemptConfirmed(
-  database: Database,
-  attemptId: string,
-  photoId: string
-): Promise<void> {
-  const attemptsCollection = database.collections.get<PhotoAttempt>('photo_attempts');
-  
-  await database.write(async () => {
-    const attempt = await attemptsCollection.find(attemptId);
-    await attempt.update((record) => {
-      record.status = 'confirmed';
       record.photoId = photoId;
-    });
+      record.status = 'confirmed';
+      record.attemptedAt = Date.now();
+    };
+    await database.batch(
+      existing ? existing.prepareUpdate(confirm) : attemptsOf(database).prepareCreate(confirm),
+    );
   });
 }
 
-/**
- * Marks an attempt as rejected by the server.
- * @param database - WatermelonDB instance
- * @param attemptId - PhotoAttempt record ID
- * @param retryAfter - Timestamp when retry is allowed
- */
-export async function markAttemptRejected(
+/** Marks a photo's attempt as refused by the server's upload limit. */
+export async function rejectAttemptForPhoto(
   database: Database,
-  attemptId: string,
-  retryAfter?: number
+  photoId: string,
+  retryAfter: number,
 ): Promise<void> {
-  const attemptsCollection = database.collections.get<PhotoAttempt>('photo_attempts');
-  
   await database.write(async () => {
-    const attempt = await attemptsCollection.find(attemptId);
-    await attempt.update((record) => {
-      record.status = 'rejected';
-      record.serverRejected = true;
-      if (retryAfter) {
+    const attempt = await findAttemptByPhotoId(database, photoId);
+    if (!attempt) return;
+    await database.batch(
+      attempt.prepareUpdate(record => {
+        record.status = 'rejected';
+        record.serverRejected = true;
         record.retryAfter = retryAfter;
-      }
-    });
+      }),
+    );
   });
 }
 
-/**
- * Finds a pending attempt linked to a photo.
- * @param database - WatermelonDB instance
- * @param photoId - Photo ID
- * @returns PhotoAttempt or null
- */
-export async function findAttemptByPhotoId(
-  database: Database,
-  photoId: string
-): Promise<PhotoAttempt | null> {
-  const attemptsCollection = database.collections.get<PhotoAttempt>('photo_attempts');
-  
-  const attempts = await attemptsCollection
-    .query(
-      Q.and(
-        Q.where('photo_id', photoId),
-        Q.where('status', 'pending')
-      )
-    )
-    .fetch();
-
-  return attempts[0] || null;
-}
-
-/**
- * Cleanup old attempts (older than 1 hour).
- * Should be run periodically in the background.
- * @param database - WatermelonDB instance
- */
+/** Deletes attempts that have left the window and no longer affect the limit. */
 export async function cleanupOldAttempts(database: Database): Promise<void> {
-  const attemptsCollection = database.collections.get<PhotoAttempt>('photo_attempts');
-  const oneHourAgo = Date.now() - UPLOAD_WINDOW_MS;
-
-  const oldAttempts = await attemptsCollection
-    .query(Q.where('attempted_at', Q.lt(oneHourAgo)))
-    .fetch();
-
-  if (oldAttempts.length > 0) {
-    await database.write(async () => {
-      await Promise.all(oldAttempts.map(attempt => attempt.markAsDeleted()));
-    });
-  }
+  await database.write(async () => {
+    const oldAttempts = await attemptsOf(database)
+      .query(Q.where('attempted_at', Q.lte(Date.now() - UPLOAD_WINDOW_MS)))
+      .fetch();
+    if (oldAttempts.length > 0) {
+      await database.batch(...oldAttempts.map(attempt => attempt.prepareDestroyPermanently()));
+    }
+  });
 }
-
-/**
- * Gets remaining upload count for a user in a gallery.
- * @param database - WatermelonDB instance
- * @param galleryId - Gallery ID
- * @param userId - User ID
- * @param limit - Upload limit per hour (defaults to 10)
- * @returns Remaining count
- */
-export async function getRemainingUploadCount(
-  database: Database,
-  galleryId: string,
-  userId: string,
-  limit: number = 200
-): Promise<number> {
-  const { currentCount } = await checkLocalUploadLimit(database, galleryId, userId, limit);
-  return Math.max(0, limit - currentCount);
-}
-

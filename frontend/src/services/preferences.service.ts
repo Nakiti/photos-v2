@@ -25,10 +25,21 @@ export async function getPreferences(): Promise<AppPreferences> {
   }
 }
 
+type PreferencesListener = (preferences: AppPreferences) => void;
+const listeners = new Set<PreferencesListener>();
+
+/** Calls the listener with the full preferences after each change. */
+export function subscribePreferences(listener: PreferencesListener): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
 export async function setPreference<K extends keyof AppPreferences>(
   key: K,
   value: AppPreferences[K]
 ): Promise<void> {
   const current = await getPreferences();
-  await RNFS.writeFile(PREFS_PATH, JSON.stringify({ ...current, [key]: value }), 'utf8');
+  const next = { ...current, [key]: value };
+  await RNFS.writeFile(PREFS_PATH, JSON.stringify(next), 'utf8');
+  listeners.forEach(listener => listener(next));
 }
