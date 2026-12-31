@@ -152,12 +152,12 @@ describe('tag changes bump Photo.updatedAt', () => {
   });
   it('on apply', async () => {
     await applyTagToPhoto('g', 'p', 't');
-    expect(ops()).toEqual(['photoTag.create', 'photo.update']);
+    expect(ops()).toEqual(['photo.update', 'photoTag.create']);
     expect(db.photo.update.mock.calls[0][0]).toEqual({ where: { id: 'p' }, data: { updatedAt: new Date(NOW) } });
   });
   it('on remove', async () => {
     expect(await removeTagFromPhoto('g', 'p', 't')).toBe(true);
-    expect(ops()).toEqual(['photoTag.delete', 'photo.update']);
+    expect(ops()).toEqual(['photo.update', 'photoTag.delete']);
   });
   it('on tag deletion, before the cascade removes the links', async () => {
     expect(await deleteTag('g', 't')).toBe(true);

@@ -9,6 +9,7 @@ import {v4 as uuidv4} from "uuid"
 import { checkGalleryPermission } from './permission.service.js';
 import { broadcastGalleryUpdated } from '../../../libs/socket.manager.js';
 import { s3Client as s3 } from '../../../libs/s3.js';
+import { withGalleryLock } from '../../../libs/galleryLock.js';
 
 const prisma = new PrismaClient();
 
@@ -51,7 +52,21 @@ export async function createGallery(
 
   // Use a transaction to create the gallery AND the owner's membership
   const newGallery = await prisma.$transaction(async (tx) => {
-    // 1. Create the Gallery
+    // 1. Increment galleryCount if gallery belongs to a community. Must run first:
+    // creating the gallery takes a shared lock on the community row, so updating the
+    // community afterwards deadlocks with other galleries being created in it.
+    if (communityId) {
+      await tx.community.update({
+        where: { id: communityId },
+        data: {
+          galleryCount: {
+            increment: 1,
+          },
+        },
+      });
+    }
+
+    // 2. Create the Gallery
     const gallery = await tx.gallery.create({
       data: {
         name,
@@ -96,7 +111,7 @@ export async function createGallery(
       }
     });
 
-    // 2. Create the owner's Membership record
+    // 3. Create the owner's Membership record
     await tx.membership.create({
       data: {
         galleryId: gallery.id,
@@ -104,18 +119,6 @@ export async function createGallery(
         role: 'ADMIN',
       },
     });
-
-    // 3. Increment galleryCount if gallery belongs to a community
-    if (communityId) {
-      await tx.community.update({
-        where: { id: communityId },
-        data: {
-          galleryCount: {
-            increment: 1,
-          },
-        },
-      });
-    }
 
     return gallery
   });
@@ -426,7 +429,7 @@ export async function joinGalleryByLink(userId: string, shareableLink: string) {
   });
   if (!gallery) return null;
 
-  await prisma.$transaction(async (tx) => {
+  await withGalleryLock(prisma, gallery.id, async (tx) => {
     const existing = await tx.membership.findUnique({
       where: { userId_galleryId: { userId, galleryId: gallery.id } },
       select: { id: true },

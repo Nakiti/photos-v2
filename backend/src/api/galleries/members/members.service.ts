@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { withGalleryLock } from '../../../../libs/galleryLock.js';
 
 const prisma = new PrismaClient();
 
@@ -7,7 +8,7 @@ const prisma = new PrismaClient();
  * Uses an upsert to avoid duplicates.
  */
 export async function addMember(galleryId: string, userIdToAdd: string) {
-  return prisma.$transaction(async (tx) => {
+  return withGalleryLock(prisma, galleryId, async (tx) => {
     const existing = await tx.membership.findUnique({
       where: { userId_galleryId: { userId: userIdToAdd, galleryId } },
     });
@@ -33,7 +34,7 @@ export async function addMember(galleryId: string, userIdToAdd: string) {
  * Remove a user membership from a gallery. Returns null if there is none.
  */
 export async function removeMember(galleryId: string, userIdToRemove: string) {
-  return prisma.$transaction(async (tx) => {
+  return withGalleryLock(prisma, galleryId, async (tx) => {
     const existing = await tx.membership.findUnique({
       where: { userId_galleryId: { userId: userIdToRemove, galleryId } },
     });
@@ -129,7 +130,7 @@ export async function isAdminOrOwner(userId: string, galleryId: string) {
  * Create a membership for a user joining a gallery.
  */
 export async function joinGallery(galleryId: string, userId: string) {
-  return prisma.$transaction(async (tx) => {
+  return withGalleryLock(prisma, galleryId, async (tx) => {
     const existing = await tx.membership.findUnique({
       where: { userId_galleryId: { userId, galleryId } },
     });
@@ -156,7 +157,7 @@ export async function joinGallery(galleryId: string, userId: string) {
  */
 export async function leaveGallery(galleryId: string, userId: string) {
   try {
-    return await prisma.$transaction(async (tx) => {
+    return await withGalleryLock(prisma, galleryId, async (tx) => {
       const existing = await tx.membership.findUnique({
         where: { userId_galleryId: { userId, galleryId } },
       });
@@ -227,7 +228,7 @@ export async function addCommunityMembersToGallery(
 
   const userIds = communityMemberships.map((m) => m.userId);
 
-  return prisma.$transaction(async (tx) => {
+  return withGalleryLock(prisma, galleryId, async (tx) => {
     const existingMemberships = await tx.membership.findMany({
       where: { galleryId, userId: { in: userIds } },
       select: { userId: true },

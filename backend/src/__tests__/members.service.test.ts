@@ -19,6 +19,7 @@ vi.mock('@prisma/client', () => {
       findMany: vi.fn(),
     },
     $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
     $connect: vi.fn(),
     $disconnect: vi.fn(),
   };
@@ -32,6 +33,7 @@ import {
   leaveGallery,
   removeMember,
   joinGallery,
+  addCommunityMembersToGallery,
   isAdminOrOwner,
 } from '../api/galleries/members/members.service.js';
 
@@ -142,6 +144,26 @@ describe('joinGallery', () => {
     await joinGallery('gallery-1', 'user-1');
 
     expect(mockDb.gallery.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('gallery lock', () => {
+  it.each([
+    ['addMember', () => addMember('gallery-1', 'user-1')],
+    ['joinGallery', () => joinGallery('gallery-1', 'user-1')],
+    ['removeMember', () => removeMember('gallery-1', 'user-1')],
+    ['leaveGallery', () => leaveGallery('gallery-1', 'user-1')],
+    ['addCommunityMembersToGallery', () => addCommunityMembersToGallery('gallery-1', 'community-1')],
+  ])('%s locks the gallery before touching memberships', async (_name, run) => {
+    const order: string[] = [];
+    mockDb.$queryRaw.mockImplementation(async (sql: string[]) => { order.push(sql.join('?')); });
+    for (const op of ['findUnique', 'findMany', 'upsert', 'delete', 'createMany']) {
+      mockDb.membership[op].mockImplementation(async () => { order.push(op); return op === 'findMany' ? [] : fakeMembership; });
+    }
+    mockDb.communityMembership.findMany.mockResolvedValue([{ userId: 'user-1' }]);
+    await run();
+    expect(order.length).toBeGreaterThan(1);
+    expect(order[0]).toMatch(/FROM Gallery WHERE id = \? FOR UPDATE/);
   });
 });
 
