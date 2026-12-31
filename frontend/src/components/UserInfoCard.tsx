@@ -2,7 +2,7 @@ import React from 'react';
 import { TouchableOpacity, Text, View, StyleSheet, Dimensions } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { useSharedValue, useAnimatedStyle, withSpring, runOnJS } from "react-native-reanimated";
-import FastImage from 'react-native-fast-image';
+import UserAvatar from './UserAvatar';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -56,14 +56,7 @@ const UserInfoCard = ({ onDismiss, profilePicture, name, handle, bio, groups = [
 
                     {/* Content */}
                     <View style={styles.content}>
-                        <FastImage 
-                            source={{ 
-                                uri: profilePicture || "https://upload.wikimedia.org/wikipedia/commons/a/ac/Default_pfp.jpg",
-                                priority: FastImage.priority.high
-                            }} 
-                            style={styles.avatar} 
-                            resizeMode={FastImage.resizeMode.cover}
-                        />
+                        <UserAvatar uri={profilePicture} name={name} size={100} style={styles.avatar} />
                         
                         <Text style={styles.name}>{name}</Text>
                         <Text style={styles.handle}>@{handle}</Text>

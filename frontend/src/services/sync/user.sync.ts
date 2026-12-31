@@ -34,7 +34,7 @@ export const syncCurrentUser = async (
       // }
     });
 
-  } catch (error) {
+  } catch {
     // 3. If not found, prepare a create
     preparedAction = usersCollection.prepareCreate((record) => {
       record._raw.id = profile.id; 

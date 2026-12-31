@@ -108,6 +108,7 @@ const CameraScreen = ({ navigation }: CameraScreenProps) => {
    }
 
    const handleCapture = async () => {
+      if (countdown !== null) return; // already taking a photo
       if (!canUpload) {
          const message = retryAfterMinutes 
             ? `You've reached your upload limit (${currentCount}/${limit} photos this hour). Please wait ${retryAfterMinutes} minute${retryAfterMinutes !== 1 ? 's' : ''} before taking more photos.`
@@ -152,11 +153,16 @@ const CameraScreen = ({ navigation }: CameraScreenProps) => {
                   zoom={zoom}
                />
             </GestureDetector>
+            {countdown !== null && (
+               <View style={styles.countdown} pointerEvents="none">
+                  <Text style={styles.countdownText}>{countdown}</Text>
+               </View>
+            )}
             <BottomCameraBar 
                onShutterPress={handleCapture} 
                onToggleFacing={handleToggleFacing} 
                onOpenGallery={handleOpenGallery}
-               disabled={!canUpload}
+               disabled={!canUpload || countdown !== null}
                rateLimitInfo={!canUpload ? { currentCount, limit, retryAfterMinutes } : undefined}
             />
          </View>
@@ -182,6 +188,18 @@ const styles = StyleSheet.create({
       flex: 1,
       borderRadius: 20,
       overflow: 'hidden',
+   },
+   countdown: {
+      ...StyleSheet.absoluteFillObject,
+      alignItems: 'center',
+      justifyContent: 'center',
+   },
+   countdownText: {
+      color: 'white',
+      fontSize: 96,
+      fontWeight: '700',
+      textShadowColor: 'rgba(0, 0, 0, 0.5)',
+      textShadowRadius: 8,
    },
    bottomBar: {
       position: 'absolute',

@@ -8,7 +8,6 @@ import {
   getMembers,
   addMember,
   removeMember,
-  getMemberSync,
   joinGallery,
   leaveGallery,
   promoteMember,
@@ -36,7 +35,6 @@ export enum MembershipRole {
 export const useMemberships = (galleryId: string | null) => {
   const database = useDatabase();
   const [members, setMembers] = useState<EnrichedMembership[]>([]);
-  const queryClient = useQueryClient();
   const { user } = useAuth();
 
   useEffect(() => {

@@ -36,10 +36,8 @@ const ImagesDisplay = ({ images, galleryId, selectedTagId, refreshing, onRefresh
       keyExtractor={(item, index) => item.id ?? String(index)}
       columnWrapperStyle={styles.row}
       ItemSeparatorComponent={() => <View style={{ height: GAP }} />}
-      renderItem={({ item, index }) => (
+      renderItem={({ item }) => (
         <SingleImage
-          index={index}
-          images={orderedImages}
           item={item}
           imageSize={imageSize}
           galleryId={galleryId}

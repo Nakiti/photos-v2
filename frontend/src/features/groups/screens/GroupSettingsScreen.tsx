@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useCallback } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, Alert, TouchableOpacity,
   Switch, SafeAreaView, ActivityIndicator,
@@ -59,7 +59,6 @@ const SettingsRow = ({ item, isLast }: { item: SettingItem; isLast: boolean }) =
 );
 
 const GroupSettingsScreen = () => {
-  const [settingsData, setSettingsData] = useState<SettingsSection[] | null>(null);
   const navigation = useNavigation();
   const route = useRoute();
   const { groupId } = route.params as { groupId: string };
@@ -117,8 +116,8 @@ const GroupSettingsScreen = () => {
     );
   };
 
-  useEffect(() => {
-    if (!group || !user) { setSettingsData(null); return; }
+  const buildSettings = (): SettingsSection[] => {
+    if (!group || !user) return [];
 
     const c = group as any;
     const data: SettingsSection[] = [];
@@ -191,8 +190,8 @@ const GroupSettingsScreen = () => {
       });
     }
 
-    setSettingsData(data);
-  }, [group, user, isOwner, navigation]);
+    return data;
+  };
 
   if (isLoading) {
     return (
@@ -209,7 +208,7 @@ const GroupSettingsScreen = () => {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          {settingsData?.map((section, sectionIndex) => (
+          {buildSettings().map((section, sectionIndex) => (
             <View key={sectionIndex} style={styles.section}>
               {section.category && <SectionLabel title={section.category} />}
               <View style={styles.card}>

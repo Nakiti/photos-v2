@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from "react-native";
-import FastImage from 'react-native-fast-image';
+import UserAvatar from '../../../components/UserAvatar';
 
 export type FriendStatus = 'member' | 'can_add';
 
@@ -23,14 +23,7 @@ const AddMemberListItem = ({ user, status, onInvite, isInviting }: Props) => {
   return (
     <View style={styles.container}>
       {/* Avatar */}
-      <FastImage 
-        source={{ 
-            uri: user.avatarUrl || "https://upload.wikimedia.org/wikipedia/commons/a/ac/Default_pfp.jpg",
-            priority: FastImage.priority.normal 
-        }} 
-        style={styles.avatar} 
-        resizeMode={FastImage.resizeMode.cover}
-      />
+      <UserAvatar uri={user.avatarUrl} name={user.name} size={44} style={styles.avatar} />
 
       {/* Info */}
       <View style={styles.textContainer}>
