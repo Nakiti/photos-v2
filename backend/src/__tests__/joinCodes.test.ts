@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from 'express';
 import request from 'supertest';
+import { serve } from './testServer.js';
 
 vi.mock('@prisma/client', async (importOriginal) => {
   const model = () => ({
@@ -44,13 +45,14 @@ let gallery: Row;
 let group: Row;
 
 const app = express();
+const server = serve(app);
 app.use(express.json());
 app.use('/join', joinRoutes);
 app.get('/galleries/search', isAuthenticated, searchGalleries);
 app.get('/galleries/:galleryId/share-link', isAuthenticated, getGalleryShareLink);
 app.get('/groups/:groupId/share-link', isAuthenticated, getGroupShareLink);
 
-const post = (path: string, body: object, user = 'joiner') => request(app).post(path).set('x-user', user).send(body);
+const post = (path: string, body: object, user = 'joiner') => request(server).post(path).set('x-user', user).send(body);
 
 const install = (model: any, row: () => Row) => {
   model.findUnique.mockImplementation(async ({ where, select }: any) => {
@@ -111,7 +113,7 @@ describe('join code format', () => {
 describe('share link', () => {
   it('returns the link with a code that is created once and then kept', async () => {
     gallery.joinCode = null;
-    const get = () => request(app).get(`/galleries/${GALLERY}/share-link`).set('x-user', 'member');
+    const get = () => request(server).get(`/galleries/${GALLERY}/share-link`).set('x-user', 'member');
     const first = await get();
     const second = await get();
     expect(first.body).toEqual({ shareLink: `https://focal.app/gallery/join/${GALLERY}`, joinCode: gallery.joinCode });
@@ -121,14 +123,14 @@ describe('share link', () => {
 
   it('creates codes for groups too', async () => {
     group.joinCode = null;
-    const res = await request(app).get(`/groups/${GROUP}/share-link`).set('x-user', 'owner');
+    const res = await request(server).get(`/groups/${GROUP}/share-link`).set('x-user', 'owner');
     expect(res.body).toEqual({ shareLink: `https://focal.app/group/join/${GROUP}`, joinCode: group.joinCode });
     expect(isJoinCode(res.body.joinCode)).toBe(true);
   });
 
   it('gives a stranger nothing and creates no code', async () => {
     gallery.joinCode = null;
-    const res = await request(app).get(`/galleries/${GALLERY}/share-link`).set('x-user', 'joiner');
+    const res = await request(server).get(`/galleries/${GALLERY}/share-link`).set('x-user', 'joiner');
     expect(res.status).toBe(404);
     expect(gallery.joinCode).toBeNull();
   });
@@ -187,7 +189,7 @@ describe('POST /join/preview', () => {
     for (const body of [{}, { code: 'ABC' }, { code: ['ABCDEFGH'] }, { type: 'user', id: GALLERY }, { type: 'gallery', id: 'x' }]) {
       expect((await post('/join/preview', body)).status).toBe(400);
     }
-    expect((await request(app).post('/join/preview').send({ code: 'ABCDEFGH' })).status).toBe(401);
+    expect((await request(server).post('/join/preview').send({ code: 'ABCDEFGH' })).status).toBe(401);
   });
 });
 
@@ -233,7 +235,7 @@ describe('code lookup limit', () => {
 it('searches galleries without the `mode` option, which MySQL does not support', async () => {
   db.gallery.findMany.mockResolvedValue([]);
   db.gallery.count.mockResolvedValue(0);
-  const res = await request(app).get('/galleries/search?search=beach&name=trip&location=lisbon').set('x-user', 'member');
+  const res = await request(server).get('/galleries/search?search=beach&name=trip&location=lisbon').set('x-user', 'member');
   expect(res.status).toBe(200);
   const where = JSON.stringify(db.gallery.findMany.mock.calls[0][0].where);
   expect(where).toContain('"contains":"beach"');
