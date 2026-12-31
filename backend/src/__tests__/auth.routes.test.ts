@@ -14,6 +14,7 @@ vi.mock('../../libs/logger.js', () => ({ createLogger: () => h.log }));
 
 import express from 'express';
 import request from 'supertest';
+import { serve } from './testServer.js';
 import bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
 import { redis } from '../../libs/redis.js';
@@ -25,13 +26,14 @@ const store = redis as any;
 const sendEmail = sendPasswordResetEmail as any;
 
 const app = express();
+const server = serve(app);
 app.set('trust proxy', 1);
 app.use(express.json());
 app.use(authRoutes);
 app.use((_err: any, _req: any, res: any, _next: any) => res.status(500).json({ message: 'Internal server error' }));
 
 const post = (path: string, body: object, ip = '10.0.0.1') =>
-  request(app).post(path).set('X-Forwarded-For', ip).send(body);
+  request(server).post(path).set('X-Forwarded-For', ip).send(body);
 
 const PASSWORD = 'NewPassw0rd';
 const forgot = (email: string, ip?: string) => post('/forgot-password', { email }, ip);
