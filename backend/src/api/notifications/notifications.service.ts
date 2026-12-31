@@ -1,5 +1,6 @@
 import admin from 'firebase-admin';
-import { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { prisma } from '../../../libs/prisma.js';
 import { photoQueue } from '../../../libs/queue.js';
 import { redis } from '../../../libs/redis.js';
 import { createLogger } from '../../../libs/logger.js';
@@ -7,8 +8,6 @@ import { createLogger } from '../../../libs/logger.js';
 const log = createLogger('notifications');
 
 type NotificationType = 'LIKE' | 'COMMENT' | 'INVITE' | 'SYSTEM';
-
-const prisma = new PrismaClient();
 
 // Initialise Firebase Admin once (no-op if already initialised).
 // Credential source priority: FIREBASE_SERVICE_ACCOUNT_JSON (base64) > ADC.

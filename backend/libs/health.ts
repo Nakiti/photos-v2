@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma } from './prisma.js';
 import { HeadObjectCommand } from '@aws-sdk/client-s3';
 import { redis } from './redis.js';
 import { s3Client as s3 } from './s3.js';
@@ -6,8 +6,6 @@ import config from '../config/config.js';
 
 // Dedicated Prisma client for the readiness probe. Cheap to keep around; the
 // probe must not depend on request-path state. S3 reuses the shared client.
-const prisma = new PrismaClient();
-
 // A key that will almost certainly not exist. A 404 response proves S3 is
 // reachable and the credentials are valid (which is all readiness needs).
 const HEALTH_PROBE_KEY = 'healthcheck/probe';

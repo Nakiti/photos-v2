@@ -1,7 +1,5 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../../../../libs/prisma.js';
 import { toMediaUrl } from '../../../../libs/media.js';
-
-const prisma = new PrismaClient();
 
 /** Users this person has blocked, most recent first. */
 export async function listBlocks(blockerId: string) {

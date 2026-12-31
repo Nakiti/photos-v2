@@ -1,8 +1,6 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../../../../libs/prisma.js';
 import { withGalleryLock } from '../../../../libs/galleryLock.js';
 import { getBlockerIds } from '../../users/blocks/blocks.service.js';
-
-const prisma = new PrismaClient();
 
 /**
  * Create or ensure a membership exists for a user in a gallery.

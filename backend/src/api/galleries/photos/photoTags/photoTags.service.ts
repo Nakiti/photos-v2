@@ -1,7 +1,6 @@
-import { PrismaClient, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { prisma } from '../../../../../libs/prisma.js';
 import { broadcastPhotoTagged } from '../../../../../libs/socket.manager.js';
-
-const prisma = new PrismaClient();
 
 /**
  * Apply an existing tag (that belongs to the same gallery) to a photo.

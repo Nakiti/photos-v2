@@ -1,7 +1,5 @@
 import { redis } from "./redis.js";
-import { PrismaClient } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import { prisma } from './prisma.js';
 
 async function getGalleryUploadLimit(galleryId: string): Promise<number> {
   const cacheKey = `gallery:${galleryId}:uploadLimit`;

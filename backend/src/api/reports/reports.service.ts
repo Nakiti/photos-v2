@@ -1,12 +1,11 @@
-import { Prisma, PrismaClient, type ReportStatus } from '@prisma/client';
+import { Prisma, type ReportStatus } from '@prisma/client';
+import { prisma } from '../../../libs/prisma.js';
 import { createLogger } from '../../../libs/logger.js';
 import { isGalleryMember } from '../galleries/permission.service.js';
 import { deletePhoto } from '../galleries/photos/photos.service.js';
 import type { CreateReportDto } from './reports.validation.js';
 
 const log = createLogger('reports');
-
-const prisma = new PrismaClient();
 
 const REPORT_SELECT = {
   id: true,

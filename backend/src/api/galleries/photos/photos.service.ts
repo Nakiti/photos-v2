@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../../../../libs/prisma.js';
 import config from '../../../../config/config.js';
 import { broadcastNewPhoto, broadcastPhotoDeleted, broadcastPhotoUpdated } from '../../../../libs/socket.manager.js';
 import { photoQueue } from '../../../../libs/queue.js';
@@ -40,8 +40,6 @@ export class UploadError extends Error {
     this.code = code;
   }
 }
-
-const prisma = new PrismaClient();
 
 function withCloudFrontUrls(photo: { s3Key: string; thumbnailKey: string | null; [key: string]: any }) {
   return {

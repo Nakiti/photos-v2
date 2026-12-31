@@ -1,4 +1,5 @@
-import { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { prisma } from '../../../libs/prisma.js';
 import bcrypt from 'bcryptjs';
 import { broadcastPhotoDeleted, disconnectUser } from '../../../libs/socket.manager.js';
 import { ownedImageKey, photoFileKeys, queueStoredFileDeletion } from '../../../libs/storedFiles.js';
@@ -8,8 +9,6 @@ import { clearPasswordReset, revokeAllUserTokens } from '../auth/auth.service.js
 import { deleteGalleryRows } from '../galleries/galleries.service.js';
 
 const log = createLogger('account');
-
-const prisma = new PrismaClient();
 
 const MAX_ATTEMPTS = 3;
 
