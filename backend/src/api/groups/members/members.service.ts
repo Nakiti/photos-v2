@@ -16,6 +16,24 @@ export async function isAdminOrOwner(userId: string, groupId: string) {
 	return !!membership && membership.role === 'ADMIN';
 }
 
+export async function isOwner(userId: string, groupId: string) {
+	const community = await prisma.community.findUnique({
+		where: { id: groupId },
+		select: { ownerId: true },
+	});
+	return community?.ownerId === userId;
+}
+
+/** Admins can always add members; other members only if the group allows it. */
+export async function canAddMembers(userId: string, groupId: string) {
+	if (await isAdminOrOwner(userId, groupId)) return true;
+	const membership = await prisma.communityMembership.findUnique({
+		where: { userId_communityId: { userId, communityId: groupId } },
+		select: { community: { select: { addPermission: true } } },
+	});
+	return membership?.community.addPermission === 'ANYONE';
+}
+
 export async function addMember(groupId: string, userIdToAdd: string) {
 	const existing = await prisma.communityMembership.findUnique({
 		where: { userId_communityId: { userId: userIdToAdd, communityId: groupId } },
@@ -38,7 +56,11 @@ export async function addMember(groupId: string, userIdToAdd: string) {
 	return membership;
 }
 
+/** Returns false if the user is not a member. */
 export async function removeMember(groupId: string, userIdToRemove: string) {
+	const existing = await getMembership(userIdToRemove, groupId);
+	if (!existing) return false;
+
 	await prisma.communityMembership.delete({
 		where: { userId_communityId: { userId: userIdToRemove, communityId: groupId } },
 	});
@@ -47,6 +69,8 @@ export async function removeMember(groupId: string, userIdToRemove: string) {
 		where: { id: groupId },
 		data: { memberCount: { decrement: 1 } },
 	});
+
+	return true;
 }
 
 export async function getMembers(groupId: string) {
@@ -115,7 +139,11 @@ export async function leaveGroup(groupId: string, userId: string) {
 	}
 }
 
+/** Returns null if the user is not a member. */
 export async function promoteMember(groupId: string, targetUserId: string) {
+	const existing = await getMembership(targetUserId, groupId);
+	if (!existing) return null;
+
 	return prisma.communityMembership.update({
 		where: { userId_communityId: { userId: targetUserId, communityId: groupId } },
 		data: { role: 'ADMIN' },
