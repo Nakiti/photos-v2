@@ -9,6 +9,13 @@ export const getPhotosQuerySchema = z.object({
   }),
 });
 
+export const getPhotoChangesQuerySchema = z.object({
+  query: z.object({
+    cursor: z.string().min(1).max(512).optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(100),
+  }),
+});
+
 const ALLOWED_CONTENT_TYPES = [
   'image/jpeg',
   'image/png',

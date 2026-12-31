@@ -30,12 +30,11 @@ export async function applyTagToPhoto(
   if (!tag) return 'NOT_FOUND';
 
   try {
-    await prisma.photoTag.create({
-      data: {
-        photoId,
-        tagId,
-      },
-    });
+    await prisma.$transaction([
+      prisma.photoTag.create({ data: { photoId, tagId } }),
+      // Tags live in another table, so bump the photo for the sync cursor.
+      prisma.photo.update({ where: { id: photoId }, data: { updatedAt: new Date() } }),
+    ]);
     
     // Broadcast tag addition to gallery room
     broadcastPhotoTagged(galleryId, photoId, tagId, 'added');
@@ -68,9 +67,10 @@ export async function removeTagFromPhoto(
   if (!photo || !tag) return false;
 
   try {
-    await prisma.photoTag.delete({
-      where: { photoId_tagId: { photoId, tagId } },
-    });
+    await prisma.$transaction([
+      prisma.photoTag.delete({ where: { photoId_tagId: { photoId, tagId } } }),
+      prisma.photo.update({ where: { id: photoId }, data: { updatedAt: new Date() } }),
+    ]);
     
     // Broadcast tag removal to gallery room
     broadcastPhotoTagged(galleryId, photoId, tagId, 'removed');

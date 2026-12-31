@@ -177,5 +177,15 @@ export default schemaMigrations({
       toVersion: 38,
       steps: [],
     },
+    {
+      // No cursor yet, so each gallery does one full photo sync after upgrading.
+      toVersion: 39,
+      steps: [
+        addColumns({
+          table: 'galleries',
+          columns: [{ name: 'photos_sync_cursor', type: 'string', isOptional: true }],
+        }),
+      ],
+    },
   ],
 });

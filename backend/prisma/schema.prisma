@@ -166,6 +166,7 @@ model Photo {
   clientId    String?  @db.VarChar(128) // client-generated upload ID, dedupes retried confirms
   visible     PhotoVisibility @default(VISIBLE)
   createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt // drives the /photos/changes cursor
   deletedAt   DateTime?
 
   gallery  Gallery    @relation(fields: [galleryId], references: [id], onDelete: Cascade)
@@ -175,6 +176,7 @@ model Photo {
 
   @@unique([uploaderId, clientId])
   @@index([galleryId, deletedAt])
+  @@index([galleryId, updatedAt, id])
   @@index([uploaderId])
   @@index([visible])
 }

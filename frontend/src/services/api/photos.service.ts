@@ -68,56 +68,22 @@ export const uploadPhoto = async (
   return confirmResponse.data as Photo; // Return the final, permanent photo object
 };
 
-/**
- * Fetch photos added to a gallery since a given timestamp.
- *
- * @param {string} galleryId The gallery ID
- * @param {number} [since] Optional ms timestamp; if provided, only newer photos are returned
- * @returns {Promise<Photo[]>} Resolves to the array of photos
- */
-const FETCH_PAGE_SIZE = 100;
-
-export const fetchPhotos = async (galleryId: string, since?: number): Promise<Photo[]> => {
-  const all: Photo[] = [];
-  let page = 1;
-
-  while (true) {
-    let url = `/api/v1/galleries/${galleryId}/photos?page=${page}&limit=${FETCH_PAGE_SIZE}`;
-    if (since) {
-      url += `&since=${new Date(since).toISOString()}`;
-    }
-
-    const response = await apiClient.get(url);
-    const { items, total } = response.data as { items: Photo[]; total: number };
-    all.push(...items);
-
-    // Stop when we have everything or the page came back short
-    if (all.length >= total || items.length < FETCH_PAGE_SIZE) break;
-    page++;
-  }
-
-  console.log(
-    `[Cloud][fetchPhotos] gallery=${galleryId} since=${since ?? 'none'} total=${all.length} pages=${page}`,
-  );
-  return all;
-};
+export interface PhotoChangesResponse {
+  photos: Photo[];
+  deletedIds: string[];
+  nextCursor: string;
+  hasMore: boolean;
+}
 
 /**
- * Fetch a lightweight list of all photo IDs for reconciliation/sync.
+ * Fetch one page of photo changes (created, re-tagged, deleted) after a server cursor.
  *
  * @param {string} galleryId The gallery ID
- * @returns {Promise<string[]>} Resolves to the list of photo IDs
+ * @param {string} [cursor] `nextCursor` from the previous page; omit to start from the beginning
  */
-export const fetchPhotoIdsForSync = async (galleryId: string): Promise<string[]> => {
-  const path = `/api/v1/galleries/${galleryId}/photos/sync`;
-  console.log(`[Cloud][fetchPhotoIdsForSync] GET ${path}`);
-  const response = await apiClient.get(path);
-  const ids = response.data.photoIds as string[];
-  console.log(`[Cloud][fetchPhotoIdsForSync] received ${ids.length} ids for gallery=${galleryId}`);
-  if (ids.length > 0) {
-    console.log('[Cloud][fetchPhotoIdsForSync] sample:', ids.slice(0, 5));
-  }
-  return ids;
+export const fetchPhotoChanges = async (galleryId: string, cursor?: string): Promise<PhotoChangesResponse> => {
+  const response = await apiClient.get(`/api/v1/galleries/${galleryId}/photos/changes`, { params: { cursor } });
+  return response.data as PhotoChangesResponse;
 };
 
 /**
@@ -302,12 +268,3 @@ export const unlikePhoto = async (
   return response.data;
 };
 
-/**
- * Fetch photo IDs soft-deleted in a gallery since a given timestamp.
- * Used for delta reconciliation instead of fetching the full ID list every sync.
- */
-export const fetchDeletedPhotoIds = async (galleryId: string, since: number): Promise<string[]> => {
-  const path = `/api/v1/galleries/${galleryId}/photos/deleted-since?since=${new Date(since).toISOString()}`;
-  const response = await apiClient.get(path);
-  return response.data.deletedIds as string[];
-};

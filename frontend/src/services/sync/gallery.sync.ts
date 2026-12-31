@@ -2,6 +2,16 @@ import { Database, Q } from '@nozbe/watermelondb';
 import Gallery from '../../db/models/Gallery'; // Your WatermelonDB Gallery model
 import { GalleryApiResponse } from '../api/gallery.service';
 
+// WatermelonDB reads @date fields as Date, trims @text and stores missing values as
+// null, so raw comparison with API values reports a change on every sync.
+const normalize = (value: unknown): unknown => {
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'string') return value.trim();
+  return value ?? null;
+};
+const differs = (local: unknown, remote: unknown) => normalize(local) !== normalize(remote);
+const toMs = (iso?: string | null) => (iso ? new Date(iso).getTime() : null);
+
 /**
  * Reconciles a list of galleries from the server with the local WatermelonDB.
  * It creates, updates, and deletes local records to match the server state.
@@ -28,22 +38,22 @@ export const syncGalleries = async (database: Database, remoteGalleries: Gallery
       const remoteStartDate = remoteGallery.startDate ? new Date(remoteGallery.startDate).getTime() : null;
       const remoteEndDate = remoteGallery.endDate ? new Date(remoteGallery.endDate).getTime() : null;
       const needsUpdate =
-        local.name !== remoteGallery.name ||
-        local.iconUrl !== remoteGallery.iconUrl ||
-        local.addPermission !== remoteGallery.addPermission ||
-        local.deletePermission !== remoteGallery.deletePermission ||
-        local.editPermission !== (remoteGallery as any).editPermission ||
-        local.defaultTagId !== remoteGallery.defaultTagId ||
-        local.communityId !== remoteGallery.communityId ||
-        local.communityName !== remoteGallery.communityName ||
-        local.lastPhotoAt !== remoteLastPhotoAt ||
-        local.photoCount !== (remoteGallery.photoCount ?? 0) ||
-        local.memberCount !== (remoteGallery.memberCount ?? 0) ||
-        local.startDate !== remoteStartDate ||
-        local.endDate !== remoteEndDate ||
-        local.location !== remoteGallery.location ||
-        local.shareableLink !== remoteGallery.shareableLink ||
-        local.lastUploadedByName !== (remoteGallery.lastUploadedByName ?? undefined);
+        differs(local.name, remoteGallery.name) ||
+        differs(local.iconUrl, remoteGallery.iconUrl) ||
+        differs(local.addPermission, remoteGallery.addPermission) ||
+        differs(local.deletePermission, remoteGallery.deletePermission) ||
+        differs(local.editPermission, (remoteGallery as any).editPermission) ||
+        differs(local.defaultTagId, remoteGallery.defaultTagId) ||
+        differs(local.communityId, remoteGallery.communityId) ||
+        differs(local.communityName, remoteGallery.communityName) ||
+        differs(local.lastPhotoAt, remoteLastPhotoAt) ||
+        differs(local.photoCount, remoteGallery.photoCount ?? 0) ||
+        differs(local.memberCount, remoteGallery.memberCount ?? 0) ||
+        differs(local.startDate, remoteStartDate) ||
+        differs(local.endDate, remoteEndDate) ||
+        differs(local.location, remoteGallery.location) ||
+        differs(local.shareableLink, remoteGallery.shareableLink) ||
+        differs(local.lastUploadedByName, remoteGallery.lastUploadedByName ?? undefined);
       if (needsUpdate) {
         operations.push(
           local.prepareUpdate(record => {
@@ -213,24 +223,24 @@ export const syncCommunityGalleries = async (
       // Record exists, check if it needs an update
       // Compare more fields to catch all changes
       const needsUpdate = 
-        local.name !== remoteGallery.name || 
-        local.iconUrl !== remoteGallery.iconUrl ||
-        local.addPermission !== remoteGallery.addPermission ||
-        local.deletePermission !== remoteGallery.deletePermission ||
-        local.type !== remoteGallery.type ||
-        local.ownerId !== remoteGallery.ownerId ||
-        local.location !== remoteGallery.location ||
-        local.shareableLink !== remoteGallery.shareableLink ||
-        local.defaultTagId !== remoteGallery.defaultTagId ||
-        local.communityId !== remoteGallery.communityId ||
-        local.communityName !== remoteGallery.communityName ||
-        local.photoCount !== (remoteGallery.photoCount ?? 0) ||
-        local.memberCount !== (remoteGallery.memberCount ?? 0) ||
+        differs(local.name, remoteGallery.name) || 
+        differs(local.iconUrl, remoteGallery.iconUrl) ||
+        differs(local.addPermission, remoteGallery.addPermission) ||
+        differs(local.deletePermission, remoteGallery.deletePermission) ||
+        differs(local.type, remoteGallery.type) ||
+        differs(local.ownerId, remoteGallery.ownerId) ||
+        differs(local.location, remoteGallery.location) ||
+        differs(local.shareableLink, remoteGallery.shareableLink) ||
+        differs(local.defaultTagId, remoteGallery.defaultTagId) ||
+        differs(local.communityId, remoteGallery.communityId) ||
+        differs(local.communityName, remoteGallery.communityName) ||
+        differs(local.photoCount, remoteGallery.photoCount ?? 0) ||
+        differs(local.memberCount, remoteGallery.memberCount ?? 0) ||
         // Check dates (convert remote to timestamp for comparison)
-        local.startDate !== (remoteGallery.startDate ? new Date(remoteGallery.startDate).getTime() : null) ||
-        local.endDate !== (remoteGallery.endDate ? new Date(remoteGallery.endDate).getTime() : null) ||
-        local.lastPhotoAt !== (remoteGallery.lastPhotoAt ? new Date(remoteGallery.lastPhotoAt).getTime() : null) ||
-        local.lastUploadedByName !== (remoteGallery.lastUploadedByName ?? undefined);
+        differs(local.startDate, toMs(remoteGallery.startDate)) ||
+        differs(local.endDate, toMs(remoteGallery.endDate)) ||
+        differs(local.lastPhotoAt, toMs(remoteGallery.lastPhotoAt)) ||
+        differs(local.lastUploadedByName, remoteGallery.lastUploadedByName ?? undefined);
 
       if (needsUpdate) {
         operations.push(

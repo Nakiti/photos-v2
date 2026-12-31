@@ -46,4 +46,15 @@ describe('discardUnsyncedPhoto', () => {
     const { db } = await setup('queued');
     expect(await discardUnsyncedPhoto(db, 'missing')).toBe(false);
   });
+
+  it.each([['photos/g1/k.jpg', null], [undefined, 'c1']])('with s3Key %s leaves the sync cursor as %s', async (s3Key, expected) => {
+    const { db } = await setup('upload_failed');
+    await db.write(async () => {
+      await db.get<any>('galleries').create(r => { r._raw.id = 'g1'; r.photosSyncCursor = 'c1'; });
+      const photo = await db.get<any>('photos').find('p1');
+      await photo.update((r: any) => { r.s3Key = s3Key; });
+    });
+    await discardUnsyncedPhoto(db, 'p1');
+    expect((await db.get<any>('galleries').find('g1')).photosSyncCursor).toBe(expected);
+  });
 });

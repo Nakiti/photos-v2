@@ -1,10 +1,10 @@
 import type { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import * as photosService from './photos.service.js';
-import { RateLimitError, UploadError } from './photos.service.js';
+import { InvalidCursorError, RateLimitError, UploadError } from './photos.service.js';
 import { checkUploadRateLimit } from '../../../middleware/rateLimiter.middleware.js';
 import * as galleriesService from '../galleries.service.js';
-import { getPhotosQuerySchema, presignBodySchema, confirmBodySchema } from './photos.validation.js';
+import { getPhotosQuerySchema, getPhotoChangesQuerySchema, presignBodySchema, confirmBodySchema } from './photos.validation.js';
 import * as membersService from '../members/members.service.js';
 
 /**
@@ -62,6 +62,32 @@ export async function checkPresignRateLimit(req: Request, res: Response, next: N
     }
   }
   return checkUploadRateLimit(req, res, next);
+}
+
+/**
+ * GET /api/v1/galleries/:galleryId/photos/changes
+ * Return photos created, re-tagged or deleted since the given cursor.
+ */
+export async function getPhotoChanges(req: Request, res: Response) {
+  const userId = (req as any).user?.id as string | undefined;
+  if (!userId) return res.status(401).json({ message: 'Unauthorized' });
+  try {
+    const { galleryId } = req.params as { galleryId: string };
+    const access = await galleriesService.getGalleryDetails(userId, galleryId);
+    if (!access) return res.status(403).json({ message: 'Forbidden' });
+
+    const { cursor, limit } = getPhotoChangesQuerySchema.parse({ query: req.query }).query;
+    const result = await photosService.listPhotoChanges(galleryId, userId, cursor, limit);
+    return res.status(200).json(result);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ message: 'Validation failed', errors: error.flatten().fieldErrors });
+    }
+    if (error instanceof InvalidCursorError) {
+      return res.status(400).json({ message: 'Invalid cursor' });
+    }
+    return res.status(500).json({ message: 'Failed to fetch photo changes' });
+  }
 }
 
 /**

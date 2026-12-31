@@ -2,6 +2,7 @@ import { useDatabase } from '@nozbe/watermelondb/react';
 import { useEffect, useState } from 'react';
 import { Q } from '@nozbe/watermelondb';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { observeRecord } from '../db/observeRecord';
 import Group from "../db/models/Group"
 import Gallery from '../db/models/Gallery';
 
@@ -72,7 +73,7 @@ export const useGroup = (groupId: string | null) => {
       return;
     }
     const collection = database.collections.get<Group>('communities');
-    const sub = collection.findAndObserve(groupId).subscribe(setGroup);
+    const sub = observeRecord(collection, groupId, setGroup);
     return () => sub.unsubscribe();
   }, [database, groupId]);
 
