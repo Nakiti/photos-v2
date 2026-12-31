@@ -17,7 +17,7 @@ const ALLOWED_CONTENT_TYPES = [
   'image/webp',
 ] as const;
 
-const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
+export const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
 
 export const presignBodySchema = z.object({
   body: z.object({
@@ -25,7 +25,7 @@ export const presignBodySchema = z.object({
       error: 'Content type must be one of: image/jpeg, image/png, image/heic, image/heif, image/webp',
     }),
     // Optional: client reports file size so the server can gate before generating the URL.
-    // Not enforced at the S3 level, but prevents obviously oversized requests early.
+    // The stored object's real size is checked again at confirm.
     fileSize: z
       .number()
       .int()
@@ -39,10 +39,11 @@ export const presignBodySchema = z.object({
 export const confirmBodySchema = z.object({
   body: z.object({
     s3Key: z.string().min(1).max(512),
-    s3Url: z.string().url().optional(),
+    // URLs are accepted for older clients but ignored; the server derives them from the keys.
+    s3Url: z.string().optional(),
     tagIds: z.array(z.string().min(1)).max(20).optional(),
     thumbnailKey: z.string().min(1).max(512),
-    thumbnailUrl: z.string().url(),
+    thumbnailUrl: z.string().optional(),
     clientId: z.string().max(128).optional(),
   }),
 });

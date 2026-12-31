@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { isAuthenticated } from '../../../middleware/auth.middleware.js';
-import { checkUploadRateLimit } from '../../../middleware/rateLimiter.middleware.js';
-import { getPhotosForGallery, getPhotoIdsForSync, requestPresignedUrl, confirmPhotoUpload, deletePhoto, getPhotoLikeStatus, likePhoto, unlikePhoto, getDeletedPhotoIds, getLikedPhotoIds } from './photos.controller.js';
+import { getPhotosForGallery, getPhotoIdsForSync, requestPresignedUrl, checkPresignRateLimit, confirmPhotoUpload, deletePhoto, getPhotoLikeStatus, likePhoto, unlikePhoto, getDeletedPhotoIds, getLikedPhotoIds } from './photos.controller.js';
 import photoTagsRoutes from './photoTags/photoTags.routes.js';
 
 // This router is merged into the galleries router, so the path is relative.
@@ -33,17 +32,17 @@ router.get('/liked', isAuthenticated, getLikedPhotoIds);
  * @route POST /api/v1/galleries/:galleryId/photos/presign
  * @description Request a secure, presigned URL to upload a photo directly to S3.
  * @access Private (must be a member of the gallery)
- * @rateLimit Checked - verifies user hasn't exceeded limit before allowing presigned URL request
+ * @rateLimit Checked - rejects early when over the limit, except for retries of an already confirmed upload
  */
-router.post('/presign', isAuthenticated, checkUploadRateLimit, requestPresignedUrl);
+router.post('/presign', isAuthenticated, checkPresignRateLimit, requestPresignedUrl);
 
 /**
  * @route POST /api/v1/galleries/:galleryId/photos/confirm
  * @description Confirm a photo has been successfully uploaded to S3 and save its metadata.
  * @access Private (must be a member of the gallery)
- * @rateLimit Enforced - checks limit before allowing upload, records after successful upload
+ * @rateLimit Enforced atomically in the service, for new photos only, so retried confirms are never blocked
  */
-router.post('/confirm', isAuthenticated, checkUploadRateLimit, confirmPhotoUpload);
+router.post('/confirm', isAuthenticated, confirmPhotoUpload);
 
 
 // --- Like Routes ---

@@ -1,7 +1,8 @@
-import type { Request, Response } from 'express';
+import type { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import * as photosService from './photos.service.js';
-import { RateLimitError } from './photos.service.js';
+import { RateLimitError, UploadError } from './photos.service.js';
+import { checkUploadRateLimit } from '../../../middleware/rateLimiter.middleware.js';
 import * as galleriesService from '../galleries.service.js';
 import { getPhotosQuerySchema, presignBodySchema, confirmBodySchema } from './photos.validation.js';
 import * as membersService from '../members/members.service.js';
@@ -45,6 +46,25 @@ export async function getPhotoIdsForSync(req: Request, res: Response) {
 }
 
 /**
+ * Early upload rate limit check for presign. A client retrying an upload that was
+ * already confirmed starts again at presign, so let it through: confirm returns the
+ * existing photo and records nothing. New uploads are still gated here and at confirm.
+ */
+export async function checkPresignRateLimit(req: Request, res: Response, next: NextFunction) {
+  const userId = (req as any).user?.id as string | undefined;
+  const { galleryId } = req.params as { galleryId: string };
+  const clientId = req.body?.clientId;
+  if (userId && typeof clientId === 'string' && clientId.length > 0) {
+    try {
+      if (await photosService.isUploadConfirmed(userId, galleryId, clientId)) return next();
+    } catch (error) {
+      (req as any).log?.error({ err: error, galleryId }, 'confirmed upload lookup failed');
+    }
+  }
+  return checkUploadRateLimit(req, res, next);
+}
+
+/**
  * POST /api/v1/galleries/:galleryId/photos/presign
  * Return a presigned URL to upload a photo to S3.
  */
@@ -65,6 +85,7 @@ export async function requestPresignedUrl(req: Request, res: Response) {
     if (error instanceof z.ZodError) {
       return res.status(400).json({ message: 'Validation failed', errors: error.flatten().fieldErrors });
     }
+    if (error instanceof Error && error.message === 'Forbidden') return res.status(403).json({ message: 'Forbidden' });
     (req as any).log.error({ err: error, galleryId: req.params.galleryId }, 'presign error');
     return res.status(500).json({ message: 'Failed to create presigned URL' });
   }
@@ -83,12 +104,15 @@ export async function confirmPhotoUpload(req: Request, res: Response) {
     if (!access) return res.status(403).json({ message: 'Forbidden' });
 
     const parsed = confirmBodySchema.parse({ body: req.body });
-    const { s3Key, s3Url, tagIds, thumbnailKey, thumbnailUrl, clientId } = parsed.body as { s3Key: string; s3Url?: string; tagIds?: string[]; thumbnailKey: string; thumbnailUrl: string; clientId?: string };
-    const photo = await photosService.confirmUploadedPhoto(userId, galleryId, s3Key, thumbnailUrl, thumbnailKey, s3Url, tagIds, clientId);
+    const { s3Key, tagIds, thumbnailKey, clientId } = parsed.body as { s3Key: string; tagIds?: string[]; thumbnailKey: string; clientId?: string };
+    const photo = await photosService.confirmUploadedPhoto(userId, galleryId, s3Key, thumbnailKey, tagIds, clientId);
     return res.status(201).json(photo);
   } catch (error) {
     if (error instanceof z.ZodError) {
       return res.status(400).json({ message: 'Validation failed', errors: error.flatten().fieldErrors });
+    }
+    if (error instanceof UploadError) {
+      return res.status(error.status).json({ message: error.message, code: error.code });
     }
     if (error instanceof RateLimitError) {
       return res.status(429).json({
