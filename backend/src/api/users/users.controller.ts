@@ -131,7 +131,7 @@ export async function searchUsers(req: Request, res: Response) {
     const parsed = searchUsersSchema.parse({ query: req.query });
     const { search, limit, offset } = parsed.query;
 
-    const result = await usersService.searchUsers({ search, limit, offset });
+    const result = await usersService.searchUsers(userId, { search, limit, offset });
     return res.status(200).json(result);
   } catch (error) {
     if (error instanceof z.ZodError) {

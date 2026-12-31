@@ -12,6 +12,7 @@ import { checkAndRecordUpload } from '../../../../libs/rateLimiter.js';
 import { redis } from '../../../../libs/redis.js';
 import { createLogger } from '../../../../libs/logger.js';
 import { MAX_FILE_SIZE_BYTES } from './photos.validation.js';
+import { isBlockedBetween } from '../../users/blocks/blocks.service.js';
 
 const log = createLogger('photos');
 
@@ -650,8 +651,8 @@ export async function likePhoto(userId: string, galleryId: string, photoId: stri
 
   const likeCount = await prisma.photoLike.count({ where: { photoId } });
 
-  // Notify the photo uploader (not if they liked their own photo)
-  if (photo.uploaderId !== userId) {
+  // Notify the photo uploader (not if they liked their own photo, or either blocked the other)
+  if (photo.uploaderId !== userId && !(await isBlockedBetween(photo.uploaderId, userId))) {
     const liker = await prisma.user.findUnique({
       where: { id: userId },
       select: { name: true, handle: true },

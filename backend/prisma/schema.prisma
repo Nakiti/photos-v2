@@ -29,6 +29,8 @@ model User {
   communityMemberships CommunityMembership[]
   receivedNotifications Notification[] @relation("ReceivedNotifications")
   sentNotifications Notification[] @relation("SentNotifications")
+  blocksMade     UserBlock[] @relation("BlocksMade")
+  blocksReceived UserBlock[] @relation("BlocksReceived")
 }
 
 model Gallery {
@@ -259,4 +261,61 @@ model Notification {
   @@index([actorId])
   @@index([isRead])
   @@index([createdAt])
+}
+
+enum ReportTargetType {
+  PHOTO
+  USER
+  GALLERY
+}
+
+enum ReportReason {
+  SPAM
+  NUDITY
+  HARASSMENT
+  HATE
+  VIOLENCE
+  ILLEGAL
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  REVIEWED
+  ACTIONED
+  DISMISSED
+}
+
+// Ids are plain columns, not relations, so a report outlives whatever it points at.
+model Report {
+  id             String           @id @default(uuid())
+  reporterId     String
+  targetType     ReportTargetType
+  targetId       String
+  reportedUserId String? // the person responsible for the target
+  galleryId      String?
+  reason         ReportReason
+  details        String?          @db.VarChar(1000)
+  status         ReportStatus     @default(OPEN)
+  // Set only while OPEN: allows one open report per reporter and target.
+  openKey        String?          @unique
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([status, createdAt])
+  @@index([targetType, targetId])
+  @@index([reportedUserId])
+}
+
+model UserBlock {
+  id        String   @id @default(uuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+
+  blocker User @relation("BlocksMade", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("BlocksReceived", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
 }

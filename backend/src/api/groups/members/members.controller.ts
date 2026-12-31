@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 import * as groupsService from '../groups.service.js';
 import * as membersService from './members.service.js';
+import { hasBlocked } from '../../users/blocks/blocks.service.js';
 import { addMemberSchema, type AddMemberDto } from './members.validation.js';
 
 export async function addMember(req: Request, res: Response) {
@@ -13,6 +14,7 @@ export async function addMember(req: Request, res: Response) {
 		const { userId } = parsed.body as AddMemberDto;
 		const access = await membersService.isAdminOrOwner(requesterId, groupId);
 		if (!access) return res.status(403).json({ message: 'Forbidden' });
+		if (await hasBlocked(userId, requesterId)) return res.status(403).json({ message: 'Forbidden' });
 		const membership = await membersService.addMember(groupId, userId);
 		return res.status(201).json(membership);
 	} catch (error) {

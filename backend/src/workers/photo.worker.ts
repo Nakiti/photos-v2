@@ -4,6 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import { redisConnection, redis } from '../../libs/redis.js';
 import { sendPushNotifications, createNotificationRecord, takeBufferedUploads } from '../api/notifications/notifications.service.js';
 import { deletePhotoFiles } from '../api/galleries/photos/photoFiles.service.js';
+import { getBlockedUserIds, getBlockedUserIdsFor } from '../api/users/blocks/blocks.service.js';
 import { createLogger } from '../../libs/logger.js';
 
 const log = createLogger('worker');
@@ -109,6 +110,7 @@ export const worker = new Worker('photo-notifications', async (job) => {
 
     if (total > 0) {
       const activeUserIds = await redis.hkeys(`gallery:${galleryId}:users`);
+      const blockedByUploader = await getBlockedUserIdsFor(Array.from(counts.keys()));
 
       await notifyGalleryMembers(
         galleryId,
@@ -116,8 +118,12 @@ export const worker = new Worker('photo-notifications', async (job) => {
         galleryName || 'New Photos',
         { galleryId },
         (userId) => {
-          // Members are only told about photos other people added.
-          const count = total - (counts.get(userId) ?? 0);
+          // Members are only told about photos other people added, and not
+          // about anyone they blocked or were blocked by.
+          let count = total - (counts.get(userId) ?? 0);
+          for (const [uploaderId, blockedIds] of blockedByUploader) {
+            if (blockedIds.has(userId)) count -= counts.get(uploaderId) ?? 0;
+          }
           if (count <= 0) return null;
           const photoText = `${count} new photo${count === 1 ? '' : 's'}`;
           return {
@@ -174,7 +180,10 @@ export const worker = new Worker('photo-notifications', async (job) => {
   const activeUserIds = await redis.hkeys(roomKey);
   const excludeIds = new Set(activeUserIds);
   // Jobs queued before uploaderId was added to the payload don't carry it.
-  if (uploaderId) excludeIds.add(uploaderId);
+  if (uploaderId) {
+    excludeIds.add(uploaderId);
+    for (const id of await getBlockedUserIds(uploaderId)) excludeIds.add(id);
+  }
 
   const notificationData = {
     galleryName: galleryName || 'the gallery',
