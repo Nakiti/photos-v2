@@ -10,11 +10,13 @@ vi.mock('@prisma/client', async (importOriginal) => {
   const instance: any = {
     gallery: model(), membership: model(), community: model(), communityMembership: model(),
     $transaction: vi.fn((fn: any) => fn(instance)),
+    $queryRaw: vi.fn(),
   };
   const { Prisma } = await importOriginal<typeof import('@prisma/client')>();
   return { Prisma, PrismaClient: vi.fn(() => instance) };
 });
 vi.mock('../../libs/redis.js', async () => ({ redis: (await import('./fakeRedis.js')).createFakeRedis() }));
+vi.mock('../../libs/queue.js', () => ({ photoQueue: { addBulk: vi.fn() } }));
 vi.mock('../../libs/socket.manager.js', () => ({ broadcastGalleryUpdated: vi.fn(), removeUserFromGalleryRoom: vi.fn() }));
 vi.mock('../middleware/auth.middleware.js', () => ({
   isAuthenticated: (req: any, res: any, next: any) => {
