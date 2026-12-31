@@ -11,9 +11,10 @@ import { useDeepLinkStore } from './src/stores/deepLink.store';
 import { useAuthStore } from './src/stores/auth.store';
 import { PaperProvider } from 'react-native-paper';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { QueryClientProvider, QueryClient } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { DatabaseProvider } from '@nozbe/watermelondb/react';
 import { database } from './src/db';
+import { queryClient } from './src/queryClient';
 import RootStack from './src/navigation/RootStack';
 import { useAuth } from './src/hooks/useAuth';
 import { usePhotoUploadQueue } from './src/hooks/usePhotoData';
@@ -22,8 +23,6 @@ import messaging from '@react-native-firebase/messaging';
 import * as Sentry from '@sentry/react-native';
 import ErrorBoundary from './src/components/ErrorBoundary';
 import OfflineBanner from './src/components/OfflineBanner';
-
-const queryClient = new QueryClient();
 
 function App() {
   const isDarkMode = useColorScheme() === 'dark';

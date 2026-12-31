@@ -13,6 +13,10 @@ import { Platform } from 'react-native';
 import messaging from '@react-native-firebase/messaging';
 import { useDeepLinkStore } from '../stores/deepLink.store';
 import { navigateParsedLink } from './useDeepLinks';
+import { claimLocalData, recordLocalDataOwner, wipeLocalData } from '../services/localData';
+import { installSocketAuthRecovery } from '../services/socketAuth';
+
+installSocketAuthRecovery();
 
 export async function registerPushToken() {
   try {
@@ -50,6 +54,8 @@ export const useAuth = () => {
       mutationFn: authService.register,
       onSuccess: async (data) => {
         const { user: newUser, token: newToken, refreshToken } = data;
+        // Before this user's token is used anywhere: another user's rows must be gone.
+        await claimLocalData(database, queryClient, newUser.id);
         await Keychain.setGenericPassword('userToken', newToken);
         await Keychain.setGenericPassword('refresh', refreshToken, { service: 'focal_refresh_token' });
         apiClient.defaults.headers.common['Authorization'] = `Bearer ${newToken}`;
@@ -76,6 +82,8 @@ export const useAuth = () => {
       mutationFn: authService.login,
       onSuccess: async (data) => {
         const { user: loggedInUser, token: newToken, refreshToken } = data;
+        // Before this user's token is used anywhere: another user's rows must be gone.
+        await claimLocalData(database, queryClient, loggedInUser.id);
         await Keychain.setGenericPassword('userToken', newToken);
         await Keychain.setGenericPassword('refresh', refreshToken, { service: 'focal_refresh_token' });
         apiClient.defaults.headers.common['Authorization'] = `Bearer ${newToken}`;
@@ -117,20 +125,17 @@ export const useAuth = () => {
           // Best-effort
         }
 
-        if (socket.connected) {
-          socket.disconnect();
-          console.log('[Auth] Socket disconnected on logout');
-        }
+        // Also cancels a reconnect in progress, so don't check `connected` first
+        socket.disconnect();
+        delete apiClient.defaults.headers.common['Authorization'];
+        storeLogout();
 
         await Promise.all([
           Keychain.resetGenericPassword(),
           Keychain.resetGenericPassword({ service: 'focal_user_id' }),
           Keychain.resetGenericPassword({ service: 'focal_refresh_token' }),
-        ]);
-        delete apiClient.defaults.headers.common['Authorization'];
-        storeLogout();
-        queryClient.clear();
-        await database.unsafeResetDatabase();
+        ]).catch(() => {});
+        await wipeLocalData(database, queryClient);
       } catch (error) {
         console.error('Logout failed:', error);
       }
@@ -154,6 +159,8 @@ export const useAuth = () => {
              // not just whatever happens to be first in the table.
              const userIdCreds = await Keychain.getGenericPassword({ service: 'focal_user_id' });
              const storedUserId = userIdCreds ? userIdCreds.password : null;
+
+             if (storedUserId) await recordLocalDataOwner(database, storedUserId);
 
              const usersCollection = database.collections.get<User>('users');
              let localUser: User | null = null;
@@ -196,6 +203,7 @@ export const useAuth = () => {
               console.log('[Auth] Verifying session with server...');
               const userProfile = await getMyProfile();
               setUser(userProfile);
+              await recordLocalDataOwner(database, userProfile.id);
               await syncCurrentUser(database, userProfile);
               console.log('[Auth] Server verification success');
 
@@ -211,6 +219,8 @@ export const useAuth = () => {
               const axiosError = error as AxiosError;
               if (axiosError.response?.status !== 401) {
                 console.warn('[Auth] Background sync failed (likely offline). User stays logged in.', error);
+                // Start connecting anyway: socket.io keeps retrying until we're back online.
+                if (useAuthStore.getState().isAuthenticated && !socket.active) socket.connect();
               }
             }
           };
@@ -235,8 +245,9 @@ export const useAuth = () => {
         // if we already have a token in memory
         console.error('Keychain access failed:', error);
         // Only log out if we don't have a token in memory
-        if (!token) {
-          await logout();
+        if (!useAuthStore.getState().token) {
+          // Not a real logout: keep local data, which may include unsent photos.
+          storeLogout();
         }
       }
       console.log('[Auth] checkAuthStatus complete');

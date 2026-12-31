@@ -1,8 +1,9 @@
-import axios, { type InternalAxiosRequestConfig } from "axios";
+import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
 import * as Sentry from '@sentry/react-native';
 import * as Keychain from 'react-native-keychain';
 import { useAuthStore } from '../stores/auth.store';
 import { socket } from './socketClient';
+import { queryClient } from '../queryClient';
 
 const API_URL = 'http://localhost:4000/';
 
@@ -11,38 +12,105 @@ const apiClient = axios.create({
   withCredentials: true,
 });
 
-// Queue of requests that arrived while a token refresh was in flight.
-// Once refresh resolves, each pending request is retried with the new token.
-type QueueEntry = { resolve: (token: string) => void; reject: (err: unknown) => void };
-let refreshQueue: QueueEntry[] = [];
-let isRefreshing = false;
+type SessionRequestConfig = InternalAxiosRequestConfig & { _retry?: boolean; _sessionEpoch?: number };
 
-function flushQueue(err: unknown, token: string | null) {
-  refreshQueue.forEach(entry => (err ? entry.reject(err) : entry.resolve(token!)));
-  refreshQueue = [];
-}
+const currentEpoch = () => useAuthStore.getState().sessionEpoch;
+
+// Shared by every caller that needs a new token while a refresh is in flight.
+let refreshInFlight: Promise<string> | null = null;
 
 async function doLogout() {
+  // End the session first so nothing still in flight can act on it.
+  useAuthStore.getState().logout();
   delete apiClient.defaults.headers.common['Authorization'];
-  if (socket.connected) socket.disconnect();
+  // Disconnect even when not connected: it also stops pending reconnect attempts.
+  socket.disconnect();
+  // Local rows are kept: they may include unsent photos. They are wiped at the
+  // next login if a different user signs in (see claimLocalData).
+  queryClient.clear();
   await Promise.all([
     Keychain.resetGenericPassword(),
     Keychain.resetGenericPassword({ service: 'focal_user_id' }),
     Keychain.resetGenericPassword({ service: 'focal_refresh_token' }),
   ]).catch(() => {});
-  useAuthStore.getState().logout();
 }
 
-apiClient.interceptors.response.use(
-  response => response,
-  async (error) => {
-    const original: InternalAxiosRequestConfig & { _retry?: boolean } = error.config;
+function assertSameSession(epoch: number) {
+  if (currentEpoch() !== epoch) throw new axios.CanceledError('Session ended');
+}
 
-    if (error.response?.status !== 401 || original._retry) {
+async function requestNewToken(epoch: number): Promise<string> {
+  const refreshCreds = await Keychain.getGenericPassword({ service: 'focal_refresh_token' });
+  assertSameSession(epoch);
+  if (!refreshCreds) {
+    await doLogout();
+    throw new Error('no_refresh_token');
+  }
+
+  let data: { token: string; refreshToken: string };
+  try {
+    // Use a plain axios call (not apiClient) to avoid the interceptor catching a 401 here
+    ({ data } = await axios.post(`${API_URL}api/v1/auth/refresh`, {
+      refreshToken: refreshCreds.password,
+    }));
+  } catch (error) {
+    assertSameSession(epoch);
+    // Only a refused token ends the session. Being offline or a server error doesn't.
+    const status = (error as AxiosError).response?.status;
+    if (status === 400 || status === 401) await doLogout();
+    throw error;
+  }
+  assertSameSession(epoch);
+
+  apiClient.defaults.headers.common['Authorization'] = `Bearer ${data.token}`;
+  useAuthStore.getState().setToken(data.token);
+  // Save the refresh token first: the old one has already been used up.
+  await Keychain.setGenericPassword('refresh', data.refreshToken, { service: 'focal_refresh_token' });
+  await Keychain.setGenericPassword('userToken', data.token);
+  return data.token;
+}
+
+/**
+ * Exchanges the stored refresh token for a new access token. Concurrent callers
+ * share one request. Logs the user out only if the server refuses the token.
+ */
+export function refreshSession(): Promise<string> {
+  if (!refreshInFlight) {
+    const attempt = requestNewToken(currentEpoch()).finally(() => {
+      if (refreshInFlight === attempt) refreshInFlight = null;
+    });
+    refreshInFlight = attempt;
+  }
+  return refreshInFlight;
+}
+
+apiClient.interceptors.request.use((config: SessionRequestConfig) => {
+  config._sessionEpoch ??= currentEpoch();
+  return config;
+});
+
+// True when the session that sent this request has ended. Its result must not be
+// stored, and it must not be retried with another user's token.
+const isFromEndedSession = (config?: SessionRequestConfig) =>
+  config?._sessionEpoch !== undefined &&
+  config._sessionEpoch !== currentEpoch() &&
+  !config.url?.includes('/auth/');
+
+apiClient.interceptors.response.use(
+  response => {
+    if (isFromEndedSession(response.config)) throw new axios.CanceledError('Session ended');
+    return response;
+  },
+  async (error) => {
+    const original: SessionRequestConfig | undefined = error.config;
+
+    if (isFromEndedSession(original)) throw new axios.CanceledError('Session ended');
+
+    if (!original || error.response?.status !== 401 || original._retry) {
       // Report server-side failures and network errors; skip expected 4xx
       // client errors (validation, auth) to keep Sentry signal clean.
       const status = error.response?.status;
-      if (!status || status >= 500) {
+      if (!axios.isCancel(error) && (!status || status >= 500)) {
         Sentry.captureException(error);
       }
       return Promise.reject(error);
@@ -54,43 +122,10 @@ apiClient.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    if (isRefreshing) {
-      return new Promise<string>((resolve, reject) => {
-        refreshQueue.push({ resolve, reject });
-      }).then(token => {
-        original.headers['Authorization'] = `Bearer ${token}`;
-        original._retry = true;
-        return apiClient(original);
-      });
-    }
-
     original._retry = true;
-    isRefreshing = true;
-
-    try {
-      const refreshCreds = await Keychain.getGenericPassword({ service: 'focal_refresh_token' });
-      if (!refreshCreds) throw new Error('no_refresh_token');
-
-      // Use a plain axios call (not apiClient) to avoid the interceptor catching a 401 here
-      const { data } = await axios.post(`${API_URL}api/v1/auth/refresh`, {
-        refreshToken: refreshCreds.password,
-      });
-      const { token: newToken, refreshToken: newRefresh } = data;
-
-      await Keychain.setGenericPassword('userToken', newToken);
-      await Keychain.setGenericPassword('refresh', newRefresh, { service: 'focal_refresh_token' });
-      apiClient.defaults.headers.common['Authorization'] = `Bearer ${newToken}`;
-
-      flushQueue(null, newToken);
-      original.headers['Authorization'] = `Bearer ${newToken}`;
-      return apiClient(original);
-    } catch (refreshError) {
-      flushQueue(refreshError, null);
-      await doLogout();
-      return Promise.reject(refreshError);
-    } finally {
-      isRefreshing = false;
-    }
+    const token = await refreshSession();
+    original.headers['Authorization'] = `Bearer ${token}`;
+    return apiClient(original);
   },
 );
 
