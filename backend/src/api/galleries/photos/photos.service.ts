@@ -333,7 +333,7 @@ export async function confirmUploadedPhoto(
   const uploaderName = (uploader?.name || uploader?.handle || 'A user') as string;
   const galleryName = (gallery?.name || '') as string;
 
-  smartThrottleNewPhoto(galleryId, uploaderName, galleryName, created!.id).catch(err =>
+  smartThrottleNewPhoto(galleryId, uploaderId, uploaderName, galleryName, created!.id).catch(err =>
     log.error({ err, galleryId }, 'smartThrottleNewPhoto failed')
   );
 

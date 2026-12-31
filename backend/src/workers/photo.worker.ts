@@ -2,7 +2,7 @@ import { Worker } from 'bullmq';
 import * as Sentry from '@sentry/node';
 import { PrismaClient } from '@prisma/client';
 import { redisConnection, redis } from '../../libs/redis.js';
-import { sendPushNotifications, createNotificationRecord } from '../api/notifications/notifications.service.js';
+import { sendPushNotifications, createNotificationRecord, takeBufferedUploads } from '../api/notifications/notifications.service.js';
 import { deletePhotoFiles } from '../api/galleries/photos/photoFiles.service.js';
 import { createLogger } from '../../libs/logger.js';
 
@@ -17,18 +17,25 @@ type MemberWithDevices = {
   user: { devices: { token: string }[] };
 };
 
+type MemberMessage = {
+  body: string;
+  actorId: string;
+  notificationData: Record<string, unknown>;
+};
+
 /**
  * Iterates gallery members in batches, filtering out muted and excluded users,
  * creates notification records, and sends push notifications — all without loading
  * the full member list into memory at once.
+ *
+ * `messageFor` builds each member's message; returning null skips that member.
  */
 async function notifyGalleryMembers(
   galleryId: string,
   excludeUserIds: Set<string>,
   title: string,
-  body: string,
   pushData: Record<string, unknown>,
-  notificationData: Record<string, unknown>,
+  messageFor: (userId: string) => MemberMessage | null,
 ) {
   let cursor: string | undefined;
 
@@ -51,23 +58,35 @@ async function notifyGalleryMembers(
 
     if (batch.length === 0) break;
 
-    const tokens = batch.flatMap(m => m.user.devices).map(d => d.token);
+    const recipients = batch.flatMap(member => {
+      const message = messageFor(member.userId);
+      return message ? [{ member, message }] : [];
+    });
 
-    // Create in-app notification records for all members regardless of push token availability
+    // Create in-app notification records for all recipients regardless of push token availability
     await Promise.allSettled(
-      batch.map(member =>
+      recipients.map(({ member, message }) =>
         createNotificationRecord(
           member.userId,
-          member.userId,
+          message.actorId,
           'SYSTEM',
-          notificationData as any,
+          message.notificationData,
           galleryId,
           'Gallery',
         )
       )
     );
 
-    if (tokens.length > 0) {
+    // Recipients can have different text, so send one multicast per distinct body.
+    const tokensByBody = new Map<string, string[]>();
+    for (const { member, message } of recipients) {
+      const tokens = tokensByBody.get(message.body) ?? [];
+      tokens.push(...member.user.devices.map(d => d.token));
+      tokensByBody.set(message.body, tokens);
+    }
+
+    for (const [body, tokens] of tokensByBody) {
+      if (tokens.length === 0) continue;
       const deadTokens = await sendPushNotifications(tokens, title, body, pushData);
       if (deadTokens.length > 0) {
         log.warn({ count: deadTokens.length }, 'removing invalid device tokens');
@@ -85,30 +104,28 @@ export const worker = new Worker('photo-notifications', async (job) => {
 
   if (job.name === 'check-buffer') {
     const { galleryId, galleryName } = job.data;
-    const bufferKey = `photo:buffer:${galleryId}`;
-    const jobIdKey  = `photo:buffer:job:${galleryId}`;
+    const counts = await takeBufferedUploads(galleryId, String(job.id));
+    const total = Array.from(counts.values()).reduce((sum, n) => sum + n, 0);
 
-    const raw = await redis.get(bufferKey);
-    const count = raw ? parseInt(raw, 10) : 0;
+    if (total > 0) {
+      const activeUserIds = await redis.hkeys(`gallery:${galleryId}:users`);
 
-    // Clean up the job ID key regardless
-    await redis.del(jobIdKey);
-
-    if (count > 0) {
-      await redis.del(bufferKey);
-
-      const roomKey = `gallery:${galleryId}:users`;
-      const activeUserIds = await redis.hkeys(roomKey);
-      const excludeIds = new Set(activeUserIds);
-
-      const photoText = `${count} new photo${count === 1 ? '' : 's'}`;
       await notifyGalleryMembers(
         galleryId,
-        excludeIds,
+        new Set(activeUserIds),
         galleryName || 'New Photos',
-        `${photoText} ${count === 1 ? 'was' : 'were'} added to ${galleryName || 'the gallery'}`,
         { galleryId },
-        { galleryName: galleryName || 'the gallery', previewText: photoText },
+        (userId) => {
+          // Members are only told about photos other people added.
+          const count = total - (counts.get(userId) ?? 0);
+          if (count <= 0) return null;
+          const photoText = `${count} new photo${count === 1 ? '' : 's'}`;
+          return {
+            body: `${photoText} ${count === 1 ? 'was' : 'were'} added to ${galleryName || 'the gallery'}`,
+            actorId: userId,
+            notificationData: { galleryName: galleryName || 'the gallery', previewText: photoText },
+          };
+        },
       );
     }
     return;
@@ -151,11 +168,13 @@ export const worker = new Worker('photo-notifications', async (job) => {
 
   // 'process-new-photo' — immediate notification for the first upload in a window
   const { galleryId, photo } = job.data;
-  const { uploaderName, galleryName, id: photoId } = photo;
+  const { uploaderId, uploaderName, galleryName, id: photoId } = photo;
 
   const roomKey = `gallery:${galleryId}:users`;
   const activeUserIds = await redis.hkeys(roomKey);
   const excludeIds = new Set(activeUserIds);
+  // Jobs queued before uploaderId was added to the payload don't carry it.
+  if (uploaderId) excludeIds.add(uploaderId);
 
   const notificationData = {
     galleryName: galleryName || 'the gallery',
@@ -166,9 +185,12 @@ export const worker = new Worker('photo-notifications', async (job) => {
     galleryId,
     excludeIds,
     galleryName || 'New Photo',
-    `${uploaderName} added a photo to ${galleryName || 'the gallery'}`,
     { galleryId, photoId },
-    notificationData,
+    (userId) => ({
+      body: `${uploaderName} added a photo to ${galleryName || 'the gallery'}`,
+      actorId: uploaderId ?? userId,
+      notificationData,
+    }),
   );
 }, {
   connection: redisConnection,

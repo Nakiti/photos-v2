@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../libs/redis.js', () => ({
-  redis: { incr: vi.fn(), expire: vi.fn(), ttl: vi.fn() },
+  redis: { eval: vi.fn() },
 }));
 
+import jwt from 'jsonwebtoken';
 import { redis } from '../../libs/redis.js';
 import { apiRateLimit } from '../middleware/apiRateLimit.middleware.js';
 
@@ -38,33 +39,23 @@ beforeEach(() => {
 });
 
 describe('apiRateLimit', () => {
-  it('allows a request under the limit and sets the window expiry on the first hit', async () => {
-    mockRedis.incr.mockResolvedValue(1);
-    mockRedis.expire.mockResolvedValue(1);
+  const keyUsed = () => mockRedis.eval.mock.calls[0][2];
+  const bearer = (token: string) => ({ headers: { authorization: `Bearer ${token}` }, ip: '9.9.9.9' });
+
+  it('allows a request under the limit, passing the window length', async () => {
+    mockRedis.eval.mockResolvedValue([1, 60]);
     const { req, res } = makeReqRes();
     const next = vi.fn();
 
     await apiRateLimit(req, res, next);
 
     expect(next).toHaveBeenCalledOnce();
-    expect(mockRedis.expire).toHaveBeenCalledWith(expect.stringContaining('api:ratelimit:'), 60);
+    expect(mockRedis.eval.mock.calls[0][3]).toBe('60');
     expect(res.statusCode).toBe(200);
   });
 
-  it('does not reset the expiry on subsequent requests in the window', async () => {
-    mockRedis.incr.mockResolvedValue(5);
-    const { req, res } = makeReqRes();
-    const next = vi.fn();
-
-    await apiRateLimit(req, res, next);
-
-    expect(next).toHaveBeenCalledOnce();
-    expect(mockRedis.expire).not.toHaveBeenCalled();
-  });
-
   it('returns 429 with Retry-After once the limit is exceeded', async () => {
-    mockRedis.incr.mockResolvedValue(301);
-    mockRedis.ttl.mockResolvedValue(42);
+    mockRedis.eval.mockResolvedValue([301, 42]);
     const { req, res } = makeReqRes();
     const next = vi.fn();
 
@@ -76,30 +67,42 @@ describe('apiRateLimit', () => {
     expect(res.body.retryAfterSeconds).toBe(42);
   });
 
-  it('keys by user id when the request is authenticated', async () => {
-    mockRedis.incr.mockResolvedValue(1);
-    mockRedis.expire.mockResolvedValue(1);
-    const { req, res } = makeReqRes({ user: { id: 'user-123' } });
-    const next = vi.fn();
+  it('keys by user id when the bearer token is valid', async () => {
+    mockRedis.eval.mockResolvedValue([1, 60]);
+    const token = jwt.sign({ userId: 'user-123' }, process.env.JWT_SECRET!);
+    const { req, res } = makeReqRes(bearer(token));
 
-    await apiRateLimit(req, res, next);
+    await apiRateLimit(req, res, vi.fn());
 
-    expect(mockRedis.incr).toHaveBeenCalledWith('api:ratelimit:user:user-123');
+    expect(keyUsed()).toBe('api:ratelimit:user:user-123');
+  });
+
+  it.each([
+    ['signed with another secret', () => jwt.sign({ userId: 'victim' }, 'wrong-secret')],
+    ['unsigned', () => jwt.sign({ userId: 'victim' }, '', { algorithm: 'none' })],
+    ['expired', () => jwt.sign({ userId: 'victim' }, process.env.JWT_SECRET!, { expiresIn: -10 })],
+    ['malformed', () => 'garbage'],
+    ['missing a user id', () => jwt.sign({ foo: 1 }, process.env.JWT_SECRET!)],
+  ])('falls back to IP when the token is %s', async (_name, makeToken) => {
+    mockRedis.eval.mockResolvedValue([1, 60]);
+    const { req, res } = makeReqRes(bearer(makeToken()));
+
+    await apiRateLimit(req, res, vi.fn());
+
+    expect(keyUsed()).toBe('api:ratelimit:ip:9.9.9.9');
   });
 
   it('keys by req.ip (trust-proxy-derived) when unauthenticated', async () => {
-    mockRedis.incr.mockResolvedValue(1);
-    mockRedis.expire.mockResolvedValue(1);
+    mockRedis.eval.mockResolvedValue([1, 60]);
     const { req, res } = makeReqRes({ ip: '9.9.9.9' });
-    const next = vi.fn();
 
-    await apiRateLimit(req, res, next);
+    await apiRateLimit(req, res, vi.fn());
 
-    expect(mockRedis.incr).toHaveBeenCalledWith('api:ratelimit:ip:9.9.9.9');
+    expect(keyUsed()).toBe('api:ratelimit:ip:9.9.9.9');
   });
 
   it('fails open (calls next) when Redis throws', async () => {
-    mockRedis.incr.mockRejectedValue(new Error('ECONNREFUSED'));
+    mockRedis.eval.mockRejectedValue(new Error('ECONNREFUSED'));
     const { req, res } = makeReqRes();
     const next = vi.fn();
 
