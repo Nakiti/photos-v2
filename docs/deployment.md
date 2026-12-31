@@ -45,6 +45,7 @@ if `NODE_ENV` or `JWT_SECRET` are missing (see `config/config.ts`).
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_REGION` / `AWS_S3_BUCKET` | ✅ | S3 media storage. Inject via a secrets manager; never bake into the image. |
 | `CLOUDFRONT_BASE_URL` | optional | Stable CDN URLs; falls back to direct S3 URLs if unset. |
 | `FIREBASE_SERVICE_ACCOUNT_JSON` | prod-preferred | **base64** of the service-account JSON. Preferred over `FIREBASE_SERVICE_ACCOUNT_PATH` (no file to mount). Falls back to ADC if neither is set. |
+| `EMAIL_SMTP_HOST` / `EMAIL_SMTP_PORT` / `EMAIL_SMTP_SECURE` / `EMAIL_SMTP_USER` / `EMAIL_SMTP_PASS` / `EMAIL_FROM` | ✅ (prod) | SMTP for password reset codes. If missing, the API runs but no codes are delivered; it logs an error at startup. |
 | `LOG_LEVEL` | optional | `info` by default (pino). |
 
 Secrets must come from the environment / a secrets manager. `.env` is

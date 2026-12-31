@@ -319,6 +319,12 @@ export const useCreateGallery = () => {
       await syncGalleryDetails(database, newGallery as any);
       queryClient.invalidateQueries({ queryKey: ['galleries'] });
       queryClient.setQueryData(['gallery', newGallery.id], newGallery);
+      if (newGallery.communityId) {
+        // The group's gallery list and its gallery count both changed.
+        queryClient.invalidateQueries({ queryKey: ['group-galleries', newGallery.communityId] });
+        queryClient.invalidateQueries({ queryKey: ['group', newGallery.communityId] });
+        queryClient.invalidateQueries({ queryKey: ['groups'] });
+      }
     },
 
     onError: (error) => {
