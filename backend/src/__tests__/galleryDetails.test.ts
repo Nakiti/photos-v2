@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from 'express';
 import request from 'supertest';
+import { serve } from './testServer.js';
 
 const h = vi.hoisted(() => ({ sign: vi.fn() }));
 
@@ -25,6 +26,7 @@ import * as groups from '../api/groups/groups.controller.js';
 
 const db = new PrismaClient() as any;
 const app = express();
+const server = serve(app);
 app.use(express.json());
 app.use((req: any, _res, next) => { req.user = { id: req.headers['x-user'] ?? 'owner' }; next(); });
 app.post('/galleries', galleries.createGallery);
@@ -44,15 +46,15 @@ beforeEach(() => {
 
 describe('gallery description', () => {
   it('is saved on creation', async () => {
-    const res = await request(app).post('/galleries').send({ name: 'Trip', type: 'GROUP', description: '  Our summer  ' });
+    const res = await request(server).post('/galleries').send({ name: 'Trip', type: 'GROUP', description: '  Our summer  ' });
     expect(res.status).toBe(201);
     expect(db.gallery.create.mock.calls[0][0].data.description).toBe('Our summer');
   });
 
   it('can be changed, cleared and left alone', async () => {
-    await request(app).put('/galleries/g').send({ description: 'New' });
-    await request(app).put('/galleries/g').send({ description: null });
-    await request(app).put('/galleries/g').send({ name: 'Trip' });
+    await request(server).put('/galleries/g').send({ description: 'New' });
+    await request(server).put('/galleries/g').send({ description: null });
+    await request(server).put('/galleries/g').send({ name: 'Trip' });
     const saved = db.gallery.update.mock.calls.map((c: any) => c[0].data);
     expect(saved[0].description).toBe('New');
     expect(saved[1].description).toBeNull();
@@ -60,14 +62,14 @@ describe('gallery description', () => {
   });
 
   it('is limited to 500 characters', async () => {
-    const res = await request(app).put('/galleries/g').send({ description: 'x'.repeat(501) });
+    const res = await request(server).put('/galleries/g').send({ description: 'x'.repeat(501) });
     expect(res.status).toBe(400);
   });
 });
 
 describe.each(['/galleries/g/icon', '/groups/g/icon'])('POST %s', (path) => {
   it.each([['image/png', '.png'], ['image/jpeg', '.jpg']])('signs %s uploads for that type', async (contentType, extension) => {
-    const res = await request(app).post(path).send({ contentType });
+    const res = await request(server).post(path).send({ contentType });
     expect(res.status).toBe(200);
     expect(res.body.finalUrl.endsWith(extension)).toBe(true);
     expect(h.sign.mock.calls[0]![1].input.ContentType).toBe(contentType);
@@ -76,8 +78,8 @@ describe.each(['/galleries/g/icon', '/groups/g/icon'])('POST %s', (path) => {
   });
 
   it('refuses other file types and people who are not the owner', async () => {
-    expect((await request(app).post(path).send({ contentType: 'text/html' })).status).toBe(400);
-    expect((await request(app).post(path).set('x-user', 'other').send({})).status).toBe(403);
+    expect((await request(server).post(path).send({ contentType: 'text/html' })).status).toBe(400);
+    expect((await request(server).post(path).set('x-user', 'other').send({})).status).toBe(403);
     expect(h.sign).not.toHaveBeenCalled();
   });
 });

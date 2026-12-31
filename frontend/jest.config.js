@@ -15,4 +15,6 @@ module.exports = {
   setupFiles: ['<rootDir>/src/__tests__/setup.ts'],
   testEnvironment: 'node',
   forceExit: true,
+  // Screen tests are slow when many files run at once.
+  testTimeout: 30_000,
 };

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import type { Server } from 'http';
 import request from 'supertest';
 
 // server.ts wires up the whole app; only the /.well-known routes matter here.
@@ -17,10 +18,13 @@ const DEEP_LINK_VARS = ['IOS_TEAM_ID', 'IOS_BUNDLE_ID', 'ANDROID_PACKAGE', 'ANDR
 const saved = { ...process.env };
 
 // config.ts reads the environment at import time, so load the server fresh.
+let server: Server;
 async function loadServer(env: Record<string, string> = {}) {
   vi.resetModules();
   Object.assign(process.env, env);
-  return (await import('../../server.js')).default;
+  server = (await import('../../server.js')).default;
+  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); }); // see testServer.ts
+  return server;
 }
 
 beforeEach(() => {
@@ -28,7 +32,9 @@ beforeEach(() => {
   for (const name of DEEP_LINK_VARS) delete process.env[name];
 });
 
-afterEach(() => {
+afterEach(async () => {
+  server.closeAllConnections();
+  await new Promise((resolve) => { server.close(resolve); });
   process.env = { ...saved };
 });
 
