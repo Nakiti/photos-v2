@@ -18,7 +18,7 @@ cannot be changed after the first store release.
 | **App ID capabilities** | In the Apple Developer portal, enable **Push Notifications** and **Associated Domains** for the App ID. |
 | **APNs key** (`.p8`) | Create it in the Apple Developer portal, then upload it in Firebase → Project settings → Cloud Messaging. Without it iOS gets no pushes. |
 | **App icon** | The current icon is a **placeholder**; see [App icon](#app-icon). |
-| **Backend variables for invite links** | `IOS_TEAM_ID`, `IOS_BUNDLE_ID=com.nikhilakiti.photos`, `ANDROID_PACKAGE=com.nikhilakiti.photos`, `ANDROID_SHA256_CERT`. The backend's default IDs (`com.focal.app`) do not match the apps. `focal.app` must be your domain and serve the backend's `/.well-known/` files. |
+| **Backend variables for invite links** | `IOS_TEAM_ID`, `IOS_BUNDLE_ID=com.nikhilakiti.photos`, `ANDROID_PACKAGE=com.nikhilakiti.photos`, `ANDROID_SHA256_CERT`. The two IDs are already the backend's defaults. `focal.app` must be your domain and serve the backend's `/.well-known/` files. |
 | **Store listing** | See [Store fields](#store-fields). |
 
 For `ANDROID_SHA256_CERT`, use the **app signing key** certificate from Play
@@ -129,19 +129,21 @@ The icon (focus brackets around a ring) is a placeholder drawn by
 
 ## Known gaps before a store submission
 
-These need code changes that are not done yet:
+Account deletion, reporting and blocking, and the Android 13 notification prompt are
+now built. Before submitting:
 
-- **Account deletion.** Both stores require an app with sign-up to offer account
-  deletion. Neither the app nor the backend has it.
-- **Reporting and blocking.** Apple's rules for user-generated content ask for a way
-  to report content and block users. The app has neither.
-- **Android 13+ notifications.** The manifest declares `POST_NOTIFICATIONS`, but the
-  app never asks for it: `messaging().requestPermission()` does nothing on Android.
-  `registerPushToken` in `useAuth.ts` needs a `PermissionsAndroid.request` call.
+- **Terms and privacy pages.** Signup and the Help Center link to `focal.app/terms`
+  and `focal.app/privacy`, which must be live.
+- **Someone must handle reports.** Reports don't alert anyone by themselves; see
+  [`moderation.md`](./moderation.md).
+- **Test on real devices.** None of this has been run on a physical phone, and the
+  Android app has not been built.
+
+These may still need code changes:
+
 - **SDWebImage privacy manifest.** `react-native-fast-image` pins SDWebImage 5.11.1,
   which has no privacy manifest. Apple lists SDWebImage among the SDKs that need one,
   so App Store Connect may reject the upload.
-
 - **Location code in VisionCamera.** `$VCEnableLocation = false` in the Podfile turns
   its location feature off, but one unused helper still refers to the location API. If
   App Store Connect reports ITMS-90683, add `NSLocationWhenInUseUsageDescription` to
