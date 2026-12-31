@@ -45,7 +45,7 @@ const ResetPasswordScreen = () => {
     setError(null);
     setIsLoading(true);
     try {
-      await resetPassword(code.trim(), newPassword);
+      await resetPassword(email, code.trim(), newPassword);
       setSuccess(true);
     } catch (e: any) {
       setError(e?.response?.data?.message || 'Something went wrong. Please try again.');

@@ -23,8 +23,8 @@ export const updateGallerySchema = z.object({
     startDate: z.string().datetime().nullable().optional(),
     endDate: z.string().datetime().nullable().optional(),
     location: z.string().max(200).nullable().optional(),
-    addPermission: z.string().optional(),
-    deletePermission: z.string().optional(),
+    addPermission: z.enum(['ANYONE', 'ADMIN']).optional(),
+    deletePermission: z.enum(['ADMINS_AUTHORS', 'ADMIN']).optional(),
     defaultTagId: z.string().optional(),
   }),
 });

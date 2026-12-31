@@ -84,7 +84,7 @@ app.get("/.well-known/apple-app-site-association", (_req: Request, res: Response
 
 // Android App Links — Google fetches this to verify the app association
 app.get("/.well-known/assetlinks.json", (_req: Request, res: Response) => {
-  const { androidPackage, androidSha256Cert } = config.deepLink;
+  const { androidPackage, androidSha256Certs } = config.deepLink;
   res.setHeader("Content-Type", "application/json");
   res.json([
     {
@@ -92,7 +92,7 @@ app.get("/.well-known/assetlinks.json", (_req: Request, res: Response) => {
       target: {
         namespace: "android_app",
         package_name: androidPackage,
-        sha256_cert_fingerprints: androidSha256Cert ? [androidSha256Cert] : [],
+        sha256_cert_fingerprints: androidSha256Certs,
       },
     },
   ]);

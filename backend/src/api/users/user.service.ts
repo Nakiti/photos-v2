@@ -56,7 +56,8 @@ export async function updateUserProfile(userId: string, data: Partial<{ name: st
 
 /**
  * Register or re-register a device token for push notifications.
- * Uses upsert to handle duplicates efficiently.
+ * A token identifies one app install, so when another user signs in on the same
+ * phone it moves to them; otherwise they would receive each other's pushes.
  * @param userId - The authenticated user's id
  * @param token - The device token (FCM/APNS)
  * @param platform - The device platform ('ios' | 'android')
@@ -64,7 +65,7 @@ export async function updateUserProfile(userId: string, data: Partial<{ name: st
 export async function registerDevice(userId: string, token: string, platform: 'ios' | 'android') {
   const device = await prisma.device.upsert({
     where: { token },
-    update: { platform },
+    update: { userId, platform },
     create: { userId, token, platform },
   });
   return device;

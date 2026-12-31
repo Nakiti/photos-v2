@@ -2,6 +2,9 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 import * as galleriesService from '../galleries.service.js';
 import * as membersService from './members.service.js';
+import * as groupsService from '../../groups/groups.service.js';
+import { checkGalleryPermission } from '../permission.service.js';
+import { removeUserFromGalleryRoom } from '../../../../libs/socket.manager.js';
 import { addMemberSchema, type AddMemberDto, updateMyMembershipSchema, type UpdateMyMembershipDto, addCommunityMembersSchema, type AddCommunityMembersDto } from './members.validation.js';
 
 export async function addMember(req: Request, res: Response) {
@@ -13,11 +16,15 @@ export async function addMember(req: Request, res: Response) {
     const { userId } = parsed.body as AddMemberDto;
     const access = await galleriesService.getGalleryDetails(requesterId, galleryId);
     if (!access) return res.status(403).json({ message: 'Forbidden' });
+    await checkGalleryPermission(requesterId, galleryId, 'addPermission');
     const membership = await membersService.addMember(galleryId, userId);
     return res.status(201).json(membership);
   } catch (error) {
     if (error instanceof z.ZodError) {
       return res.status(400).json({ message: 'Validation failed', errors: error.flatten().fieldErrors });
+    }
+    if ((error as any).message?.startsWith('Forbidden')) {
+      return res.status(403).json({ message: 'You do not have permission to add members to this gallery.' });
     }
     return res.status(500).json({ message: 'Failed to add member' });
   }
@@ -29,7 +36,12 @@ export async function removeMember(req: Request, res: Response) {
   const { galleryId, userId } = req.params as { galleryId: string; userId: string };
   const isAdmin = await membersService.isAdminOrOwner(requesterId, galleryId);
   if (!isAdmin) return res.status(403).json({ message: 'Forbidden' });
-  await membersService.removeMember(galleryId, userId);
+  if (await membersService.isOwner(userId, galleryId)) {
+    return res.status(400).json({ message: 'The gallery owner cannot be removed.' });
+  }
+  const removed = await membersService.removeMember(galleryId, userId);
+  if (!removed) return res.status(404).json({ message: 'Membership not found' });
+  removeUserFromGalleryRoom(userId, galleryId);
   return res.status(204).send();
 }
 
@@ -67,7 +79,11 @@ export async function leaveGallery(req: Request, res: Response) {
   const userId = (req as any).user?.id as string | undefined;
   if (!userId) return res.status(401).json({ message: 'Unauthorized' });
   const { galleryId } = req.params as { galleryId: string };
+  if (await membersService.isOwner(userId, galleryId)) {
+    return res.status(400).json({ message: 'Transfer ownership before leaving this gallery.' });
+  }
   await membersService.leaveGallery(galleryId, userId);
+  removeUserFromGalleryRoom(userId, galleryId);
   return res.status(204).send();
 }
 
@@ -78,6 +94,7 @@ export async function promoteMember(req: Request, res: Response) {
   const isAdmin = await membersService.isAdminOrOwner(requesterId, galleryId);
   if (!isAdmin) return res.status(403).json({ message: 'Forbidden' });
   const updated = await membersService.promoteMember(galleryId, userId);
+  if (!updated) return res.status(404).json({ message: 'Membership not found' });
   return res.status(200).json(updated);
 }
 
@@ -134,6 +151,10 @@ export async function addCommunityMembersToGallery(req: Request, res: Response) 
 
     const access = await galleriesService.getGalleryDetails(requesterId, galleryId);
     if (!access) return res.status(404).json({ message: 'Gallery not found' });
+
+    // Being an admin of the gallery says nothing about the group being added.
+    const community = await groupsService.getGroupDetails(requesterId, communityId);
+    if (!community) return res.status(404).json({ message: 'Community not found' });
 
     const result = await membersService.addCommunityMembersToGallery(galleryId, communityId);
 

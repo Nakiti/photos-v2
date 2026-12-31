@@ -4,6 +4,7 @@ import * as Keychain from 'react-native-keychain';
 import { useAuthStore } from '../stores/auth.store';
 import { socket } from './socketClient';
 import { queryClient } from '../queryClient';
+import { discardPushToken } from './pushToken';
 import { API_URL } from '../config/api';
 
 const apiClient = axios.create({
@@ -24,6 +25,9 @@ async function doLogout() {
   delete apiClient.defaults.headers.common['Authorization'];
   // Disconnect even when not connected: it also stops pending reconnect attempts.
   socket.disconnect();
+  // There is no valid session left to remove the token from the server with, so
+  // invalidate it instead. Not awaited: it can be slow and must not hold up the logout.
+  discardPushToken();
   // Local rows are kept: they may include unsent photos. They are wiped at the
   // next login if a different user signs in (see claimLocalData).
   queryClient.clear();
