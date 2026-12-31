@@ -29,7 +29,7 @@ resource "aws_lb_target_group" "backend" {
 }
 
 # HTTP listener. When a cert is provided it redirects to HTTPS; otherwise it
-# serves traffic directly (HTTP-only beta).
+# serves traffic directly, which a non-production environment must opt in to.
 resource "aws_lb_listener" "http" {
   load_balancer_arn = aws_lb.main.arn
   port              = 80
@@ -52,6 +52,13 @@ resource "aws_lb_listener" "http" {
         protocol    = "HTTPS"
         status_code = "HTTP_301"
       }
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = var.certificate_arn != "" || (var.allow_insecure_http && var.environment != "production")
+      error_message = "certificate_arn is empty, so the API would be served over plain HTTP. Production requires a certificate. For a throwaway beta or staging environment, set allow_insecure_http = true to accept unencrypted traffic."
     }
   }
 }

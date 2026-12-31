@@ -31,24 +31,23 @@ export async function addMember(galleryId: string, userIdToAdd: string) {
 }
 
 /**
- * Remove a user membership from a gallery.
+ * Remove a user membership from a gallery. Returns null if there is none.
  */
 export async function removeMember(galleryId: string, userIdToRemove: string) {
   return prisma.$transaction(async (tx) => {
     const existing = await tx.membership.findUnique({
       where: { userId_galleryId: { userId: userIdToRemove, galleryId } },
     });
+    if (!existing) return null;
 
     const membership = await tx.membership.delete({
       where: { userId_galleryId: { userId: userIdToRemove, galleryId } },
     });
 
-    if (existing) {
-      await tx.gallery.update({
-        where: { id: galleryId },
-        data: { memberCount: { decrement: 1 } },
-      });
-    }
+    await tx.gallery.update({
+      where: { id: galleryId },
+      data: { memberCount: { decrement: 1 } },
+    });
 
     return membership;
   });
@@ -97,6 +96,17 @@ export async function getMembership(userId: string, galleryId: string) {
   return prisma.membership.findUnique({
     where: { userId_galleryId: { userId, galleryId } },
   });
+}
+
+/**
+ * Check if a user owns the gallery.
+ */
+export async function isOwner(userId: string, galleryId: string) {
+  const gallery = await prisma.gallery.findUnique({
+    where: { id: galleryId },
+    select: { ownerId: true },
+  });
+  return gallery?.ownerId === userId;
 }
 
 /**
@@ -169,9 +179,11 @@ export async function leaveGallery(galleryId: string, userId: string) {
 }
 
 /**
- * Promote a member to admin (admin only).
+ * Promote a member to admin (admin only). Returns null if they are not a member.
  */
 export async function promoteMember(galleryId: string, targetUserId: string) {
+  const existing = await getMembership(targetUserId, galleryId);
+  if (!existing) return null;
   return prisma.membership.update({
     where: { userId_galleryId: { userId: targetUserId, galleryId } },
     data: ({ role: 'ADMIN' } as unknown) as any,

@@ -18,6 +18,54 @@ export interface EnrichedNotification {
 }
 
 /**
+ * Fetches the latest notifications into the local DB. Every user of this hook
+ * shares one query, so the list and the unread badge cause a single request.
+ */
+const useNotificationsSync = () => {
+  const database = useDatabase();
+  const { user: currentUser } = useAuth();
+
+  return useQuery({
+    queryKey: ['notifications'],
+    queryFn: async () => {
+      const remote = await getNotifications({
+        limit: 100, // Fetch a reasonable number
+        offset: 0,
+      });
+      await syncNotifications(database, remote);
+      return remote;
+    },
+    enabled: !!currentUser?.id,
+    staleTime: 5 * 60 * 1000, // 5 minutes
+    refetchOnWindowFocus: true,
+  });
+};
+
+/**
+ * Hook to get the live number of unread notifications for the current user.
+ */
+export const useUnreadNotificationCount = (): number => {
+  const database = useDatabase();
+  const { user: currentUser } = useAuth();
+  const [count, setCount] = useState(0);
+  useNotificationsSync();
+
+  useEffect(() => {
+    if (!currentUser?.id) {
+      setCount(0);
+      return;
+    }
+    const subscription = database.collections.get<Notification>('notifications')
+      .query(Q.where('recipient_id', currentUser.id), Q.where('is_read', false))
+      .observeCount(false)
+      .subscribe(setCount);
+    return () => subscription.unsubscribe();
+  }, [database, currentUser?.id]);
+
+  return count;
+};
+
+/**
  * Hook to get notifications for the current user.
  * Observes local DB and syncs with the server in the background.
  */
@@ -25,7 +73,6 @@ export const useNotifications = (filters?: { isRead?: boolean }) => {
   const database = useDatabase();
   const { user: currentUser } = useAuth();
   const [notifications, setNotifications] = useState<EnrichedNotification[]>([]);
-  const queryClient = useQueryClient();
 
   // Observe local notifications
   useEffect(() => {
@@ -66,21 +113,7 @@ export const useNotifications = (filters?: { isRead?: boolean }) => {
   }, [database, currentUser?.id, filters?.isRead]);
 
   // Fetch & sync remote data
-  const { isLoading, isError, error, isFetching } = useQuery({
-    queryKey: ['notifications'],
-    queryFn: async () => {
-      const remote = await getNotifications({
-        limit: 100, // Fetch a reasonable number
-        offset: 0,
-        isRead: filters?.isRead,
-      });
-      await syncNotifications(database, remote);
-      return remote;
-    },
-    enabled: !!currentUser?.id,
-    staleTime: 5 * 60 * 1000, // 5 minutes
-    refetchOnWindowFocus: true,
-  });
+  const { isLoading, isError, error, isFetching, refetch } = useNotificationsSync();
 
   return {
     notifications,
@@ -88,6 +121,7 @@ export const useNotifications = (filters?: { isRead?: boolean }) => {
     isSyncing: isFetching,
     isError,
     error,
+    refetch,
   };
 };
 
@@ -97,7 +131,6 @@ export const useNotifications = (filters?: { isRead?: boolean }) => {
 export const useMarkNotificationAsRead = () => {
   const database = useDatabase();
   const queryClient = useQueryClient();
-  const { user: currentUser } = useAuth();
 
   return useMutation({
     mutationFn: async (notificationId: string) => {
@@ -135,24 +168,21 @@ export const useMarkAllNotificationsAsRead = () => {
       const result = await markAllNotificationsAsRead();
       
       // Update local database — batch all updates in a single write
-      const notificationsCollection = database.collections.get<Notification>('notifications');
-      const unreadNotifications = await notificationsCollection
-        .query(
-          Q.where('recipient_id', currentUser!.id),
-          Q.where('is_read', false)
-        )
-        .fetch();
-
-      if (unreadNotifications.length > 0) {
-        const updates = unreadNotifications.map(n =>
-          n.prepareUpdate((record) => {
-            record.isRead = true;
-          })
+      await database.write(async () => {
+        const unreadNotifications = await database.collections.get<Notification>('notifications')
+          .query(
+            Q.where('recipient_id', currentUser!.id),
+            Q.where('is_read', false)
+          )
+          .fetch();
+        await database.batch(
+          unreadNotifications.map(n =>
+            n.prepareUpdate((record) => {
+              record.isRead = true;
+            })
+          )
         );
-        await database.write(async () => {
-          await database.batch(updates);
-        });
-      }
+      });
 
       return result;
     },

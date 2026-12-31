@@ -15,8 +15,9 @@ import {
   updateMyMembership,
   getMyMembership,
   addCommunityMembersToGallery,
+  type MyMembership,
 } from "../services/api/memberships.service";
-import { syncMembers, removeMembershipLocally } from "../services/sync/memberships.sync";
+import { syncMembers, removeMembershipLocally, setMembershipMutedLocally } from "../services/sync/memberships.sync";
 import { useAuth } from "./useAuth";
 
 export interface EnrichedMembership {
@@ -177,10 +178,25 @@ export const useDenyOrRemoveMember = () => {
 
 export const useUpdateMyMembership = () => {
   const queryClient = useQueryClient();
+  const database = useDatabase();
+  const { user } = useAuth();
+
+  const applyMuted = async (galleryId: string, isMuted: boolean) => {
+    queryClient.setQueryData<MyMembership>(['myMembership', galleryId], old => old && { ...old, isMuted });
+    if (user?.id) await setMembershipMutedLocally(database, galleryId, user.id, isMuted);
+  };
+
   return useMutation({
     mutationFn: ({ galleryId, isMuted }: { galleryId: string; isMuted: boolean }) =>
       updateMyMembership(galleryId, { isMuted }),
-    onSuccess: (data, { galleryId }) => {
+    onMutate: async ({ galleryId, isMuted }) => {
+      // A fetch already in flight would overwrite the new value with the old one.
+      await queryClient.cancelQueries({ queryKey: ['myMembership', galleryId] });
+      await applyMuted(galleryId, isMuted);
+    },
+    onError: (error, { galleryId, isMuted }) => applyMuted(galleryId, !isMuted),
+    onSettled: (data, error, { galleryId }) => {
+      queryClient.invalidateQueries({ queryKey: ['myMembership', galleryId] });
       queryClient.invalidateQueries({ queryKey: ['memberships', galleryId] });
     },
   });
@@ -189,18 +205,19 @@ export const useUpdateMyMembership = () => {
 export const useMyMembership = (galleryId: string | null) => {
   const database = useDatabase();
   const { user } = useAuth();
-  const [localMembership, setLocalMembership] = useState<Membership | null>(null);
+  // Wrapped so that a change to the same record still re-renders
+  const [local, setLocal] = useState<{ membership: Membership | null }>({ membership: null });
 
   useEffect(() => {
     if (!galleryId || !user?.id) {
-      setLocalMembership(null);
+      setLocal({ membership: null });
       return;
     }
     const col = database.collections.get<Membership>('memberships');
     const sub = col
       .query(Q.where('gallery_id', galleryId), Q.where('user_id', user.id))
-      .observe()
-      .subscribe(records => setLocalMembership(records[0] ?? null));
+      .observeWithColumns(['role', 'is_muted'])
+      .subscribe(records => setLocal({ membership: records[0] ?? null }));
     return () => sub.unsubscribe();
   }, [database, galleryId, user?.id]);
 
@@ -241,7 +258,7 @@ export const useMyMembership = (galleryId: string | null) => {
 
   return {
     ...query,
-    data: (query.data ?? localMembership) as typeof query.data,
+    data: (query.data ?? local.membership) as typeof query.data,
   };
 };
 

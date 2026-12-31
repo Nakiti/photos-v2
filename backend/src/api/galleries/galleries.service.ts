@@ -1,5 +1,5 @@
 // src/api/galleries/galleries.service.ts
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { buildMediaUrl, toMediaUrl } from '../../../libs/media.js';
@@ -9,6 +9,7 @@ import {v4 as uuidv4} from "uuid"
 import { checkGalleryPermission } from './permission.service.js';
 import { broadcastGalleryUpdated } from '../../../libs/socket.manager.js';
 import { s3Client as s3 } from '../../../libs/s3.js';
+import { ownedImageKey, photoFileKeys, queueStoredFileDeletion } from '../../../libs/storedFiles.js';
 
 const prisma = new PrismaClient();
 
@@ -368,34 +369,52 @@ export async function updateGallery(
 }
 
 /**
+ * Delete a gallery with everything in it, and correct its community's count.
+ * Returns the S3 keys to delete once the transaction has committed.
+ */
+export async function deleteGalleryRows(
+  tx: Prisma.TransactionClient,
+  gallery: { id: string; communityId: string | null; iconUrl: string | null },
+): Promise<string[]> {
+  // Stops new photos, whose files would otherwise be missed below.
+  await tx.$queryRaw`SELECT id FROM Gallery WHERE id = ${gallery.id} FOR UPDATE`;
+  const photos = await tx.photo.findMany({
+    where: { galleryId: gallery.id },
+    select: { galleryId: true, s3Key: true, thumbnailKey: true },
+  });
+
+  await tx.gallery.delete({ where: { id: gallery.id } });
+
+  // Decrement galleryCount if gallery belongs to a community
+  if (gallery.communityId) {
+    await tx.community.update({
+      where: { id: gallery.communityId },
+      data: {
+        galleryCount: {
+          decrement: 1,
+        },
+      },
+    });
+  }
+
+  return [...photoFileKeys(photos), ...ownedImageKey(gallery.iconUrl, `icons/${gallery.id}-`)];
+}
+
+/**
  * Delete a gallery. Only the owner can delete.
  * @param ownerId - Authenticated owner id
  * @param galleryId - Gallery id
  */
 export async function deleteGallery(ownerId: string, galleryId: string) {
   // Pre-check ownership for safety
-  const existing = await prisma.gallery.findUnique({ where: { id: galleryId }, select: { id: true, ownerId: true, communityId: true } });
+  const existing = await prisma.gallery.findUnique({ where: { id: galleryId }, select: { id: true, ownerId: true, communityId: true, iconUrl: true } });
   if (!existing || existing.ownerId !== ownerId) {
     return null;
   }
   
-  // Use transaction to delete gallery and decrement community count if needed
-  await prisma.$transaction(async (tx) => {
-    await tx.gallery.delete({ where: { id: galleryId } });
-    
-    // Decrement galleryCount if gallery belongs to a community
-    if (existing.communityId) {
-      await tx.community.update({
-        where: { id: existing.communityId },
-        data: {
-          galleryCount: {
-            decrement: 1,
-          },
-        },
-      });
-    }
-  });
-  
+  const fileKeys = await prisma.$transaction((tx) => deleteGalleryRows(tx, existing));
+  queueStoredFileDeletion(fileKeys);
+
   return { success: true } as const;
 }
 

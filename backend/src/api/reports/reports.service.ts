@@ -32,7 +32,7 @@ async function resolveTarget(
   reporterId: string,
   targetType: CreateReportDto['targetType'],
   targetId: string,
-): Promise<{ reportedUserId: string; galleryId: string | null } | null> {
+): Promise<{ reportedUserId: string | null; galleryId: string | null } | null> {
   if (targetType === 'USER') {
     // Anyone can be found through user search. A block (either way) must not
     // prevent a report: people often block first and report afterwards.

@@ -1,7 +1,8 @@
 // src/api/users/user.routes.ts
 import { Router } from 'express';
 import { isAuthenticated } from '../../middleware/auth.middleware.js';
-import { addDeviceToken, removeDeviceToken, getMyProfile, requestAvatarUpload, updateMyProfile, searchUsers } from './users.controller.js';
+import { authRateLimit } from '../../middleware/authRateLimit.middleware.js';
+import { addDeviceToken, deleteMyAccount, removeDeviceToken, getMyProfile, requestAvatarUpload, updateMyProfile, searchUsers } from './users.controller.js';
 import { blockUser, getMyBlocks, unblockUser } from './blocks/blocks.controller.js';
 
 const router = Router();
@@ -29,6 +30,14 @@ router.get('/me', isAuthenticated, getMyProfile);
  * @access Private
  */
 router.put('/me', isAuthenticated, updateMyProfile);
+
+/**
+ * @route DELETE /api/v1/users/me
+ * @summary Permanently delete the current authenticated user's account
+ * @body password - The user's current password
+ * @access Private
+ */
+router.delete('/me', isAuthenticated, authRateLimit('delete-account'), deleteMyAccount);
 
 /**
  * @route POST /api/v1/users/me/devices

@@ -9,12 +9,14 @@ import { photoQueue } from "./libs/queue.js";
 import { closeSocket } from "./libs/socket.manager.js";
 import { redis } from "./libs/redis.js";
 import { logger } from "./libs/logger.js";
+import { checkEmailConfig } from "./libs/email.js";
 
 const prisma = new PrismaClient();
 
 const server = httpServer
 
 async function startServer() {
+    checkEmailConfig();
     try {
       // Optional: Test database connection on startup
       await prisma.$connect();

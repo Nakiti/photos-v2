@@ -31,7 +31,7 @@ const CreateGalleryDetailsScreen = () => {
     if (!name.trim()) return;
     try {
       const newGallery = await createGallery({
-        galleryData: { name: name.trim(), type: 'GROUP', groupId: groupId || undefined },
+        galleryData: { name: name.trim(), type: 'GROUP', communityId: groupId || undefined },
         imageUri: imageUri ?? null,
       });
       navigation.navigate("ShareGallery", {

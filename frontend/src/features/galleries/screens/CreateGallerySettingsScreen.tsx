@@ -81,7 +81,7 @@ const CreateGallerySettingsScreen = () => {
     if (!name) return Alert.alert('Error', 'Missing gallery name.');
     try {
       const newGallery = await createGallery({
-        galleryData: { name, type: 'GROUP', groupId: groupId || undefined },
+        galleryData: { name, type: 'GROUP', communityId: groupId || undefined },
         imageUri: imageUri ?? null,
       });
       await updateGallery({ galleryId: newGallery.id, data: { ...settingsToSave } as any });

@@ -13,6 +13,7 @@ import Ionicons from 'react-native-vector-icons/Ionicons';
 import FastImage from 'react-native-fast-image';
 import { useUser } from '../../../hooks/useUser';
 import { useAuth } from '../../../hooks/useAuth';
+import { usePreferences } from '../../../hooks/usePreferences';
 
 const SectionLabel = ({ title }: { title: string }) => (
   <Text style={styles.sectionLabel}>{title}</Text>
@@ -48,6 +49,7 @@ const ProfileScreen = () => {
   const navigation = useNavigation<any>();
   const { user } = useUser();
   const { logout } = useAuth();
+  const preferences = usePreferences();
 
   const handleClearCache = async () => {
     await Promise.all([FastImage.clearDiskCache(), FastImage.clearMemoryCache()]);
@@ -104,7 +106,7 @@ const ProfileScreen = () => {
           <View style={styles.card}>
             <SettingsRow
               label="Notifications & Sounds"
-              value="On"
+              value={preferences && (preferences.pauseNotifications ? 'Paused' : 'On')}
               onPress={() => navigation.navigate('ProfileFlow', { screen: 'NotificationSettings' })}
             />
             <SettingsRow
@@ -113,7 +115,7 @@ const ProfileScreen = () => {
             />
             <SettingsRow
               label="Sync & Data Usage"
-              value="High Quality"
+              value={preferences && (preferences.uploadQuality === 'original' ? 'Original' : 'High Efficiency')}
               onPress={() => navigation.navigate('ProfileFlow', { screen: 'DataSyncSettings' })}
               isLast
             />
@@ -153,6 +155,12 @@ const ProfileScreen = () => {
               isDestructive
               hasChevron={false}
               onPress={handleSignOut}
+            />
+            <SettingsRow
+              label="Delete Account"
+              isDestructive
+              hasChevron={false}
+              onPress={() => navigation.navigate('ProfileFlow', { screen: 'DeleteAccount' })}
               isLast
             />
           </View>

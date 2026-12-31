@@ -106,13 +106,13 @@ const GroupScreen = () => {
           <View style={styles.floatingNavRight}>
             <TouchableOpacity
               style={styles.glassBtn}
-              onPress={() => navigation.navigate('ShareGroup')}
+              onPress={() => navigation.navigate('ShareGroup', { groupId })}
             >
               <Ionicons name="share-outline" size={18} color="#FFF" />
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.glassBtn}
-              onPress={() => navigation.navigate('GroupMembers')}
+              onPress={() => navigation.navigate('GroupMembers', { groupId })}
             >
               <Ionicons name="people-outline" size={18} color="#FFF" />
             </TouchableOpacity>
