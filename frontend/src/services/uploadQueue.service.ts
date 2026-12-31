@@ -33,7 +33,7 @@ const MAX_TIMER_MS = 15 * 60_000;
 // For failures that a retry might fix but that shouldn't be retried forever.
 const MAX_CAPPED_ATTEMPTS = 3;
 
-const WAITING_STATUSES = ['queued', 'upload_failed', 'sync_pending'];
+export const WAITING_STATUSES = ['queued', 'upload_failed', 'sync_pending'];
 // Responses that will not change if the same photo is sent again.
 const PERMANENT_HTTP_STATUSES = [400, 403, 404, 410, 413];
 
@@ -41,6 +41,10 @@ const PERMANENT_HTTP_STATUSES = [400, 403, 404, 410, 413];
 const INVALID_UPLOAD_KEY = 'INVALID_UPLOAD_KEY'; // key from before a deploy: a new presign fixes it
 const UPLOAD_CONFLICT = 'UPLOAD_CONFLICT';
 const PHOTO_DELETED = 'PHOTO_DELETED'; // uploaded earlier, then deleted by the user
+
+/** 'unknown' could be cellular, so it needs the same permission. */
+export const mayBeCellular = (networkType: string) =>
+  networkType === 'cellular' || networkType === 'unknown';
 
 class MissingFileError extends Error {}
 class ResizeError extends Error {}
@@ -174,9 +178,7 @@ export class UploadQueue {
 
   private canUpload() {
     if (!this.running || !this.userId || this.syncOverCellular === null || !this.isOnline()) return false;
-    // 'unknown' could be cellular, so it needs the same permission.
-    const mayBeCellular = this.network!.type === 'cellular' || this.network!.type === 'unknown';
-    return !mayBeCellular || this.syncOverCellular;
+    return !mayBeCellular(this.network!.type) || this.syncOverCellular;
   }
 
   private clearTimer() {

@@ -7,7 +7,8 @@ import { useRoute, useNavigation, CommonActions } from '@react-navigation/native
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import QRCode from 'react-native-qrcode-svg';
 import { useGroup } from '../../../hooks/useGroupData';
-import { getGroupShareLink } from '../../../services/api/groups.service';
+import JoinCodeButton, { inviteMessage } from '../../../components/JoinCodeButton';
+import { getGroupInvite } from '../../../services/api/groups.service';
 
 const { width } = Dimensions.get('window');
 const QR_SIZE = width * 0.6;
@@ -22,6 +23,7 @@ const ShareGroupScreen = () => {
 
   const { group } = useGroup(groupId || null);
   const [shareLink, setShareLink] = useState<string>(`https://focal.app/group/join/${groupId}`);
+  const [joinCode, setJoinCode] = useState<string>();
   const [loadingLink, setLoadingLink] = useState(true);
 
   useEffect(() => {
@@ -29,8 +31,11 @@ const ShareGroupScreen = () => {
       setLoadingLink(false);
       return;
     }
-    getGroupShareLink(groupId)
-      .then(setShareLink)
+    getGroupInvite(groupId)
+      .then(invite => {
+        setShareLink(invite.shareLink);
+        setJoinCode(invite.joinCode);
+      })
       .catch(() => {}) // keep fallback URL on error
       .finally(() => setLoadingLink(false));
   }, [groupId]);
@@ -38,7 +43,7 @@ const ShareGroupScreen = () => {
   const onShare = async () => {
     try {
       await Share.share({
-        message: `Join "${group?.name || 'my group'}" on Focal!\n${shareLink}`,
+        message: inviteMessage(group?.name || 'my group', shareLink, joinCode),
         url: shareLink,
         title: 'Join my Group',
       });
@@ -129,6 +134,8 @@ const ShareGroupScreen = () => {
               </View>
             )}
           </View>
+
+          {joinCode ? <JoinCodeButton code={joinCode} /> : null}
 
           {/* Share */}
           <TouchableOpacity style={styles.shareBtn} onPress={onShare} activeOpacity={0.6}>

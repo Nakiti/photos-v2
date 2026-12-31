@@ -7,9 +7,9 @@ import { useDeepLinkStore } from '../stores/deepLink.store';
 export type ParsedLink = { type: 'gallery' | 'group'; id: string; name?: string };
 
 export function parseUrl(url: string): ParsedLink | null {
-  const galleryMatch = url.match(/gallery\/join\/([^/?#]+)/);
+  const galleryMatch = url.match(/gallery\/join\/([^/?#\s]+)/);
   if (galleryMatch) return { type: 'gallery', id: galleryMatch[1] };
-  const groupMatch = url.match(/group\/join\/([^/?#]+)/);
+  const groupMatch = url.match(/group\/join\/([^/?#\s]+)/);
   if (groupMatch) return { type: 'group', id: groupMatch[1] };
   return null;
 }

@@ -14,7 +14,8 @@ import { useNavigation, useRoute, CommonActions } from "@react-navigation/native
 import Ionicons from "react-native-vector-icons/Ionicons";
 
 import { useGallery } from "../../../hooks/useGalleryData";
-import { getGalleryShareLink } from "../../../services/api/gallery.service";
+import JoinCodeButton, { inviteMessage } from "../../../components/JoinCodeButton";
+import { getGalleryInvite } from "../../../services/api/gallery.service";
 
 const { width } = Dimensions.get('window');
 const QR_SIZE = width * 0.6;
@@ -29,11 +30,15 @@ const ShareGalleryScreen = () => {
 
     const { gallery } = useGallery(galleryId);
     const [shareLink, setShareLink] = useState<string>(`https://focal.app/gallery/join/${galleryId}`);
+    const [joinCode, setJoinCode] = useState<string>();
     const [loadingLink, setLoadingLink] = useState(true);
 
     useEffect(() => {
-        getGalleryShareLink(galleryId)
-            .then(setShareLink)
+        getGalleryInvite(galleryId)
+            .then(invite => {
+                setShareLink(invite.shareLink);
+                setJoinCode(invite.joinCode);
+            })
             .catch(() => {}) // keep fallback URL on error
             .finally(() => setLoadingLink(false));
     }, [galleryId]);
@@ -41,7 +46,7 @@ const ShareGalleryScreen = () => {
     const handleShare = async () => {
         try {
             await Share.share({
-                message: `Join "${gallery?.name || 'my gallery'}" on Focal!\n${shareLink}`,
+                message: inviteMessage(gallery?.name || 'my gallery', shareLink, joinCode),
                 url: shareLink,
                 title: 'Join my Gallery',
             });
@@ -116,6 +121,8 @@ const ShareGalleryScreen = () => {
                     )}
                     <Text style={styles.qrLabel}>Scan to join</Text>
                 </View>
+
+                {joinCode ? <JoinCodeButton code={joinCode} /> : null}
 
                 {/* Share Link Button */}
                 <TouchableOpacity

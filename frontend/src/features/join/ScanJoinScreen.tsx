@@ -8,11 +8,14 @@ import {
   KeyboardAvoidingView,
   Platform,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { Camera, useCameraDevice, useCodeScanner, useCameraPermission } from 'react-native-vision-camera';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { parseUrl, ParsedLink } from '../../hooks/useDeepLinks';
+import { useLookupJoinCode } from '../../hooks/useInvite';
+import { parseJoinCode } from './joinCode';
 
 const ScanJoinScreen = () => {
   const navigation = useNavigation<any>();
@@ -21,6 +24,7 @@ const ScanJoinScreen = () => {
   const [isFocused, setIsFocused] = useState(false);
   const [code, setCode] = useState('');
   const scanned = useRef(false);
+  const { mutate: lookUpCode, isPending: lookingUp } = useLookupJoinCode();
 
   useFocusEffect(
     useCallback(() => {
@@ -55,14 +59,31 @@ const ScanJoinScreen = () => {
 
   const handleManualSubmit = () => {
     const trimmed = code.trim();
-    if (!trimmed) return;
+    if (!trimmed || lookingUp) return;
     const parsed = parseUrl(trimmed);
-    if (!parsed) {
-      Alert.alert('Invalid Link', 'Please paste a valid Focal invite link (e.g. focal.app/gallery/join/…)');
+    if (parsed) {
+      setCode('');
+      handleParsed(parsed);
       return;
     }
-    setCode('');
-    handleParsed(parsed);
+    const joinCode = parseJoinCode(trimmed);
+    if (!joinCode) {
+      Alert.alert('Invalid Invite', 'Enter an 8-character code like ABCD-EFGH, or paste a Focal invite link.');
+      return;
+    }
+    lookUpCode(joinCode, {
+      onSuccess: preview => {
+        setCode('');
+        handleParsed(preview);
+      },
+      onError: (err: any) => {
+        if (err?.response?.status === 404) {
+          Alert.alert('Code Not Found', 'Check the code and try again.');
+        } else {
+          Alert.alert('Error', err?.response?.data?.message ?? 'Could not look up the code. Please try again.');
+        }
+      },
+    });
   };
 
   const canScan = hasPermission && device != null;
@@ -103,8 +124,8 @@ const ScanJoinScreen = () => {
             </Text>
             <Text style={styles.noCameraSubtitle}>
               {!hasPermission
-                ? 'Allow camera access to scan QR codes, or enter a link below.'
-                : 'Use the invite link field below to join.'}
+                ? 'Allow camera access to scan QR codes, or enter a code or link below.'
+                : 'Use the field below to join.'}
             </Text>
             {!hasPermission && (
               <TouchableOpacity style={styles.permissionButton} onPress={requestPermission} activeOpacity={0.7}>
@@ -119,30 +140,36 @@ const ScanJoinScreen = () => {
       <View style={styles.inputSection}>
         <View style={styles.dividerRow}>
           <View style={styles.dividerLine} />
-          <Text style={styles.dividerLabel}>or enter invite link</Text>
+          <Text style={styles.dividerLabel}>or enter a code or invite link</Text>
           <View style={styles.dividerLine} />
         </View>
 
         <View style={styles.inputRow}>
           <TextInput
             style={styles.input}
-            placeholder="focal.app/gallery/join/…"
+            placeholder="ABCD-EFGH or invite link"
+            accessibilityLabel="Join code or invite link"
             placeholderTextColor="#BBBBBB"
             value={code}
             onChangeText={setCode}
             autoCapitalize="none"
             autoCorrect={false}
-            keyboardType="url"
             returnKeyType="go"
             onSubmitEditing={handleManualSubmit}
           />
           <TouchableOpacity
-            style={[styles.goButton, !code.trim() && styles.goButtonDisabled]}
+            style={[styles.goButton, (!code.trim() || lookingUp) && styles.goButtonDisabled]}
             onPress={handleManualSubmit}
-            disabled={!code.trim()}
+            disabled={!code.trim() || lookingUp}
+            accessibilityRole="button"
+            accessibilityLabel="Continue"
             activeOpacity={0.7}
           >
-            <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
+            {lookingUp ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
+            )}
           </TouchableOpacity>
         </View>
       </View>

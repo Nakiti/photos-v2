@@ -3,6 +3,7 @@ import { buildMediaUrl, toMediaUrl } from '../../../libs/media.js';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { v4 as uuidv4 } from 'uuid';
 import config from '../../../config/config.js';
+import { ensureJoinCode } from '../join/join.service.js';
 import { s3Client as s3 } from '../../../libs/s3.js';
 import { ownedImageKey, queueStoredFileDeletion } from '../../../libs/storedFiles.js';
 import { prisma } from '../../../libs/prisma.js';
@@ -294,7 +295,7 @@ export async function transferOwnership(
 	return { ...updated, iconUrl: toMediaUrl(updated.iconUrl) };
 }
 
-export async function createGroupShareLink(userId: string, groupId: string): Promise<string> {
+export async function createGroupShareLink(userId: string, groupId: string) {
 	const membership = await prisma.communityMembership.findUnique({
 		where: { userId_communityId: { userId, communityId: groupId } },
 		select: { id: true },
@@ -306,5 +307,8 @@ export async function createGroupShareLink(userId: string, groupId: string): Pro
 	if (!group || (!membership && group.ownerId !== userId)) {
 		throw new Error('Group not found or inaccessible');
 	}
-	return `https://focal.app/group/join/${groupId}`;
+	return {
+		shareLink: `https://focal.app/group/join/${groupId}`,
+		joinCode: await ensureJoinCode('group', groupId),
+	};
 }
