@@ -44,7 +44,7 @@ function getIdentifier(req: Request): string {
 // Counts the request and sets the window expiry in one step. Checking the TTL
 // (not just count == 1) also repairs a key left without an expiry, which would
 // otherwise block its owner forever. Returns [count, secondsUntilReset].
-const HIT_LUA = `
+export const HIT_LUA = `
 local count = redis.call('incr', KEYS[1])
 local ttl = redis.call('ttl', KEYS[1])
 if ttl < 0 then
