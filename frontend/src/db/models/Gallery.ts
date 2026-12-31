@@ -13,7 +13,7 @@ export default class Gallery extends Model {
   // Define fields
   @text('name') name!: string;
   @field('owner_id') ownerId!: string;
-  @field('default_tag_id') defaultTagId!: string;
+  @field('default_tag_id') defaultTagId?: string | null;
   @field('community_id') communityId?: string | null;
   @text('community_name') communityName?: string | null;
   @text('icon_url') iconUrl?: string;
@@ -23,10 +23,9 @@ export default class Gallery extends Model {
   @text('location') location?: string;
   @text('shareable_link') shareableLink?: string;
   // Settings
-  @text('join_requires_approval') joinRequiresApproval?: 'all' | 'admin_approval';
-  @field('require_picture_review') requirePictureReview?: boolean;
-  @text('add_permission') addPermission?: 'all' | 'admin';
-  @text('delete_permission') deletePermission?: 'admins_authors' | 'admin';
+  @text('add_permission') addPermission?: 'ANYONE' | 'ADMIN';
+  @text('delete_permission') deletePermission?: 'ADMINS_AUTHORS' | 'ADMIN';
+  @text('edit_permission') editPermission?: 'ANYONE' | 'ADMIN';
   @date('last_photo_at') lastPhotoAt?: number;
   @field('photo_count') photoCount!: number;
   @field('member_count') memberCount!: number;
@@ -34,6 +33,9 @@ export default class Gallery extends Model {
   @field('upload_limit_per_hour') uploadLimitPerHour?: number;
   @field('rate_limit_state_token') rateLimitStateToken?: string;
   @field('rate_limit_last_synced') rateLimitLastSynced?: number;
+  @text('last_uploaded_by_name') lastUploadedByName?: string;
+  @date('last_viewed_at') lastViewedAt?: number;
+  @field('last_viewed_photo_count') lastViewedPhotoCount?: number;
   @readonly @date('created_at') createdAt!: number;
   @readonly @date('updated_at') updatedAt!: number;
 

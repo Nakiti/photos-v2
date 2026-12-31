@@ -1,23 +1,16 @@
 // src/api/galleries/galleries.service.ts
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'crypto';
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { PutObjectCommand } from '@aws-sdk/client-s3';
+import { buildMediaUrl, toMediaUrl } from '../../../libs/media.js';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import config from '../../../config/config.js';
 import {v4 as uuidv4} from "uuid"
 import { checkGalleryPermission } from './permission.service.js';
 import { broadcastGalleryUpdated } from '../../../libs/socket.manager.js';
+import { s3Client as s3 } from '../../../libs/s3.js';
 
 const prisma = new PrismaClient();
-
-const s3 = new S3Client({
-  credentials: {
-    accessKeyId: config.aws.accessKeyId!,
-    secretAccessKey: config.aws.secretAccessKey!,
-  },
-  region: config.aws.region!,
-}); 
-
 
 /**
  * Create a new gallery owned by the given user.
@@ -29,16 +22,15 @@ export async function createGallery(
   data: {
     name: string;
     type: 'GROUP' | 'EVENT';
-    iconUrl?: string | null;
-    startDate?: string | null;
-    endDate?: string | null;
-    location?: string | null;
+    iconUrl?: string | null | undefined;
+    startDate?: string | null | undefined;
+    endDate?: string | null | undefined;
+    location?: string | null | undefined;
     addPermission?: string;
     deletePermission?: string;
-    joinRequiresApproval?: boolean; // ⚠️ Typo: 'Aproval'
-    wantsIconUpload?: boolean;
-    defaultTagId?: string;
-    communityId?: string;
+    wantsIconUpload?: boolean | undefined;
+    defaultTagId?: string | undefined;
+    communityId?: string | undefined;
   }
 ) {
   // --- FIX 2 (Start): Destructure ALL fields ---
@@ -52,7 +44,6 @@ export async function createGallery(
     wantsIconUpload,
     addPermission,
     deletePermission,
-    joinRequiresApproval, // ⚠️ Typo: 'Aproval'
     communityId,
   } = data;
   
@@ -75,7 +66,6 @@ export async function createGallery(
 
         addPermission: (addPermission as any) ?? undefined,
         deletePermission: (deletePermission as any) ?? undefined,
-        joinRequiresApproval: joinRequiresApproval ?? (type === 'GROUP'),
         memberCount: 1, // Start at 1 because owner is added as member
         photoCount: 0,
       },
@@ -92,8 +82,7 @@ export async function createGallery(
         communityId: true,
         addPermission: true,
         deletePermission: true,
-        joinRequiresApproval: true,
-        defaultTagId: true,
+          defaultTagId: true,
         lastPhotoAt: true,
         photoCount: true,
         memberCount: true,
@@ -113,7 +102,6 @@ export async function createGallery(
         galleryId: gallery.id,
         userId: ownerId,
         role: 'ADMIN',
-        status: 'ACCEPTED',
       },
     });
 
@@ -133,31 +121,19 @@ export async function createGallery(
   });
 
   // --- FIX 1: Move this ENTIRE block OUTSIDE the transaction ---
-  if (wantsIconUpload) {
-    const { presignedUrl, finalUrl } = await generateIconPresignedUrl(
-      ownerId,
-      newGallery.id
-    );
+  const galleryBase = {
+    ...newGallery,
+    iconUrl: toMediaUrl(newGallery.iconUrl),
+    communityName: newGallery.community?.name ?? null,
+    community: undefined,
+  };
 
-    // Return both the gallery and the upload info
-    return {
-      gallery: {
-        ...newGallery,
-        communityName: newGallery.community?.name ?? null,
-        community: undefined, // Remove nested community object
-      },
-      uploadInfo: { presignedUrl, finalUrl },
-    };
+  if (wantsIconUpload) {
+    const { presignedUrl, finalUrl } = await generateIconPresignedUrl(ownerId, newGallery.id);
+    return { gallery: galleryBase, uploadInfo: { presignedUrl, finalUrl } };
   }
 
-  // If no upload was requested, just return the gallery with communityName
-  return { 
-    gallery: {
-      ...newGallery,
-      communityName: newGallery.community?.name ?? null,
-      community: undefined, // Remove nested community object
-    }
-  };
+  return { gallery: galleryBase };
 }
 
 /**
@@ -189,8 +165,7 @@ export async function getMyGalleries(userId: string) {
       communityId: true,
       addPermission: true,
       deletePermission: true,
-      joinRequiresApproval: true,
-      requirePictureReview: true,
+
       defaultTagId: true,
       lastPhotoAt: true,
       photoCount: true,
@@ -202,15 +177,26 @@ export async function getMyGalleries(userId: string) {
           name: true,
         },
       },
+      photos: {
+        where: { deletedAt: null },
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+        select: {
+          uploader: {
+            select: { name: true },
+          },
+        },
+      },
     },
   });
 
-  console.log("user galleries ", galleries)
-  // Map to include communityName
   return galleries.map(gallery => ({
     ...gallery,
+    iconUrl: toMediaUrl(gallery.iconUrl),
     communityName: gallery.community?.name ?? null,
-    community: undefined, // Remove nested community object
+    lastUploadedByName: gallery.photos[0]?.uploader?.name ?? null,
+    community: undefined,
+    photos: undefined,
   }));
 }
 
@@ -244,7 +230,6 @@ export async function getGalleryDetails(userId: string, galleryId: string) {
       communityId: true,
       addPermission: true,
       deletePermission: true,
-      joinRequiresApproval: true,
       defaultTagId: true,
       lastPhotoAt: true,
       photoCount: true,
@@ -264,7 +249,6 @@ export async function getGalleryDetails(userId: string, galleryId: string) {
         where: { userId: userId },
         select: {
           id: true,
-          status: true,
           role: true,
           isMuted: true,
         },
@@ -290,9 +274,9 @@ export async function getGalleryDetails(userId: string, galleryId: string) {
   const myMembership = memberships[0]; 
   const memberCount = _count.memberships;
 
-  // Return the clean, combined object
   return {
     ...galleryDetails,
+    iconUrl: toMediaUrl(galleryDetails.iconUrl),
     communityName: community?.name ?? null,
     myMembership: myMembership,
     memberCount: memberCount,
@@ -322,25 +306,21 @@ export async function getGalleryById(galleryId: string) {
 export async function updateGallery(
   ownerId: string,
   galleryId: string,
-  data: Partial<{ name: string; iconUrl: string | null; startDate: string | null; endDate: string | null; location: string | null; defaultTagId?: string | null }> & {
+  data: Partial<{ name: string; iconUrl: string | null; startDate: string | null; endDate: string | null; location: string | null; defaultTagId?: string | null; description?: string }> & {
     addPermission?: any;
     deletePermission?: any;
-    joinRequiresApproval?: boolean;
-    requirePictureReview?: boolean;
   }
 ) {
   const updated = await prisma.gallery.update({
     where: { id: galleryId },
     data: ({
       name: data.name,
-      iconUrl: data.iconUrl ?? null,
-      startDate: data.startDate ? new Date(data.startDate) : null,
-      endDate: data.endDate ? new Date(data.endDate) : null,
-      location: data.location ?? null,
+      ...(data.iconUrl !== undefined ? { iconUrl: data.iconUrl } : {}),
+      ...(data.startDate !== undefined ? { startDate: data.startDate ? new Date(data.startDate) : null } : {}),
+      ...(data.endDate !== undefined ? { endDate: data.endDate ? new Date(data.endDate) : null } : {}),
+      ...(data.location !== undefined ? { location: data.location } : {}),
       addPermission: (data as any).addPermission,
       deletePermission: (data as any).deletePermission,
-      joinRequiresApproval: data.joinRequiresApproval,
-      requirePictureReview: data.requirePictureReview,
       defaultTagId: data.defaultTagId,
     } as unknown) as any,
     select: {
@@ -356,8 +336,7 @@ export async function updateGallery(
       communityId: true,
       addPermission: true,
       deletePermission: true,
-      joinRequiresApproval: true,
-      requirePictureReview: true,
+
       defaultTagId: true,
       lastPhotoAt: true,
       photoCount: true,
@@ -378,13 +357,13 @@ export async function updateGallery(
   }
   const result = {
     ...updated,
+    iconUrl: toMediaUrl(updated.iconUrl),
     communityName: updated.community?.name ?? null,
-    community: undefined, // Remove nested community object
+    community: undefined,
   };
-  
-  // Broadcast gallery update to gallery room
+
   broadcastGalleryUpdated(galleryId, result);
-  
+
   return result;
 }
 
@@ -446,29 +425,23 @@ export async function joinGalleryByLink(userId: string, shareableLink: string) {
     select: { id: true },
   });
   if (!gallery) return null;
-  
-  // Check if membership already exists
-  const existing = await prisma.membership.findUnique({
-    where: { userId_galleryId: { userId, galleryId: gallery.id } },
-  });
-  
-  await prisma.membership.upsert({
-    where: { userId_galleryId: { userId, galleryId: gallery.id } },
-    update: {},
-    create: { userId, galleryId: gallery.id, status: 'ACCEPTED' as any },
-  });
-  
-  // Increment memberCount if this is a new membership
-  if (!existing) {
-    await prisma.gallery.update({
-      where: { id: gallery.id },
-      data: {
-        memberCount: {
-          increment: 1,
-        },
-      },
+
+  await prisma.$transaction(async (tx) => {
+    const existing = await tx.membership.findUnique({
+      where: { userId_galleryId: { userId, galleryId: gallery.id } },
+      select: { id: true },
     });
-  }
+
+    if (!existing) {
+      await tx.membership.create({
+        data: ({ userId, galleryId: gallery.id, role: 'MEMBER' } as unknown) as any,
+      });
+      await tx.gallery.update({
+        where: { id: gallery.id },
+        data: { memberCount: { increment: 1 } },
+      });
+    }
+  });
   const joinedGallery = await prisma.gallery.findUnique({
     where: { id: gallery.id },
     select: {
@@ -482,7 +455,6 @@ export async function joinGalleryByLink(userId: string, shareableLink: string) {
       shareableLink: true,
       addPermission: true,
       deletePermission: true,
-      joinRequiresApproval: true,
       defaultTagId: true,
       ownerId: true,
       communityId: true,
@@ -500,11 +472,12 @@ export async function joinGalleryByLink(userId: string, shareableLink: string) {
   });
   
   if (!joinedGallery) return null;
-  
+
   return {
     ...joinedGallery,
+    iconUrl: toMediaUrl(joinedGallery.iconUrl),
     communityName: joinedGallery.community?.name ?? null,
-    community: undefined, // Remove nested community object
+    community: undefined,
   };
 }
 
@@ -513,7 +486,7 @@ export async function joinGalleryByLink(userId: string, shareableLink: string) {
  */
 export async function getPhotoIdsForGallery(galleryId: string) {
   const photos = await prisma.photo.findMany({
-    where: { galleryId },
+    where: { galleryId, deletedAt: null },
     select: { id: true },
   });
   return photos.map((p) => p.id);
@@ -543,7 +516,6 @@ export async function getGalleriesByCommunityId(communityId: string) {
       communityId: true,
       addPermission: true,
       deletePermission: true,
-      joinRequiresApproval: true,
       defaultTagId: true,
       lastPhotoAt: true,
       photoCount: true,
@@ -555,12 +527,24 @@ export async function getGalleriesByCommunityId(communityId: string) {
           name: true,
         },
       },
+      photos: {
+        where: { deletedAt: null },
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+        select: {
+          uploader: {
+            select: { name: true },
+          },
+        },
+      },
     },
   });
 
-  return galleries.map(({ community, ...gallery }) => ({
+  return galleries.map(({ community, photos, ...gallery }) => ({
     ...gallery,
+    iconUrl: toMediaUrl(gallery.iconUrl),
     communityName: community?.name ?? null,
+    lastUploadedByName: photos[0]?.uploader?.name ?? null,
   }));
 }
 
@@ -587,7 +571,7 @@ export const generateIconPresignedUrl = async (userId: string, galleryId: string
   const presignedUrl = await getSignedUrl(s3, command, { expiresIn });
 
   // 3. Generate Final URL (This is the permanent, cacheable URL)
-  const finalUrl = `https://${config.aws.s3Bucket}.s3.${config.aws.region}.amazonaws.com/${s3Key}`;
+  const finalUrl = buildMediaUrl(s3Key);
 
   await prisma.gallery.update({
     where: { id: galleryId },
@@ -596,6 +580,57 @@ export const generateIconPresignedUrl = async (userId: string, galleryId: string
 
   return { presignedUrl, finalUrl };
 };
+
+/**
+ * Transfer ownership of a gallery to another member.
+ * @param currentOwnerId - The authenticated user (must be current owner)
+ * @param galleryId - Gallery id
+ * @param newOwnerId - User id of the new owner (must be an accepted member)
+ */
+export async function transferOwnership(
+  currentOwnerId: string,
+  galleryId: string,
+  newOwnerId: string
+) {
+  const gallery = await prisma.gallery.findUnique({
+    where: { id: galleryId },
+    select: { ownerId: true },
+  });
+  if (!gallery || gallery.ownerId !== currentOwnerId) {
+    return null;
+  }
+
+  const membership = await prisma.membership.findUnique({
+    where: { userId_galleryId: { userId: newOwnerId, galleryId } },
+    select: { id: true },
+  });
+  if (!membership) {
+    throw new Error('New owner must be a member of the gallery');
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const result = await tx.gallery.update({
+      where: { id: galleryId },
+      data: { ownerId: newOwnerId },
+      select: {
+        id: true, name: true, type: true, iconUrl: true,
+        startDate: true, endDate: true, location: true,
+        shareableLink: true, ownerId: true, communityId: true,
+        addPermission: true, deletePermission: true,
+        defaultTagId: true, lastPhotoAt: true, photoCount: true, memberCount: true,
+        createdAt: true, updatedAt: true,
+        community: { select: { name: true } },
+      },
+    });
+    await tx.membership.update({
+      where: { userId_galleryId: { userId: newOwnerId, galleryId } },
+      data: { role: 'ADMIN' },
+    });
+    return result;
+  });
+
+  return { ...updated, iconUrl: toMediaUrl(updated.iconUrl), communityName: updated.community?.name ?? null, community: undefined };
+}
 
 /**
  * Search through galleries the user has access to (owned or member of) with flexible filtering.
@@ -655,14 +690,17 @@ export async function searchGalleries(
     galleryWhere = andConditions;
   }
 
-  // Add access control: user must be owner or member
-  const finalWhere: any = {
-    ...galleryWhere,
+  // Add access control: user must be owner or member.
+  // Use explicit AND so search conditions are never overwritten by the access-control OR.
+  const accessControl = {
     OR: [
       { ownerId: userId },
       { memberships: { some: { userId } } },
     ],
   };
+  const finalWhere: any = Object.keys(galleryWhere).length > 0
+    ? { AND: [galleryWhere, accessControl] }
+    : accessControl;
 
   // Execute the search query
   const galleries = await prisma.gallery.findMany({
@@ -680,7 +718,6 @@ export async function searchGalleries(
       communityId: true,
       addPermission: true,
       deletePermission: true,
-      joinRequiresApproval: true,
       defaultTagId: true,
       lastPhotoAt: true,
       photoCount: true,
@@ -709,12 +746,11 @@ export async function searchGalleries(
   // Get total count for pagination
   const total = await prisma.gallery.count({ where: finalWhere });
 
-  // Map to include member count and community name
   const galleriesWithCount = galleries.map((g) => ({
     id: g.id,
     name: g.name,
     type: g.type,
-    iconUrl: g.iconUrl,
+    iconUrl: toMediaUrl(g.iconUrl),
     startDate: g.startDate,
     endDate: g.endDate,
     location: g.location,
@@ -724,7 +760,6 @@ export async function searchGalleries(
     communityName: g.community?.name ?? null,
       addPermission: g.addPermission,
       deletePermission: g.deletePermission,
-      joinRequiresApproval: g.joinRequiresApproval,
       defaultTagId: g.defaultTagId,
       lastPhotoAt: g.lastPhotoAt,
       createdAt: g.createdAt,
@@ -743,4 +778,14 @@ export async function searchGalleries(
   };
 }
 
- 
+export async function createGalleryShareLink(userId: string, galleryId: string): Promise<string> {
+  const gallery = await prisma.gallery.findFirst({
+    where: {
+      id: galleryId,
+      OR: [{ ownerId: userId }, { memberships: { some: { userId } } }],
+    },
+    select: { id: true, name: true },
+  });
+  if (!gallery) throw new Error('Gallery not found or inaccessible');
+  return `https://focal.app/gallery/join/${galleryId}`;
+}

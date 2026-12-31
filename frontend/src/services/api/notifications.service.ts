@@ -1,4 +1,4 @@
-import { apiClient } from '../apiClient';
+import apiClient from '../apiClient';
 
 export interface NotificationApi {
   id: string;
@@ -75,4 +75,5 @@ export const markAllNotificationsAsRead = async (): Promise<{ count: number }> =
   const response = await apiClient.put('/api/v1/notifications/read-all');
   return response.data as { count: number };
 };
+
 

@@ -1,137 +1,157 @@
-import React, { useState } from "react";
-import { 
-  View, Text, TextInput, TouchableOpacity, StyleSheet, 
-  TouchableWithoutFeedback, Keyboard, SafeAreaView, 
-  Alert, KeyboardAvoidingView, Platform, ScrollView 
-} from "react-native";
-import Ionicons from "react-native-vector-icons/Ionicons";
-import { useNavigation, useRoute } from "@react-navigation/native";
-import { launchImageLibrary, ImagePickerResponse } from "react-native-image-picker";
-import FastImage from "react-native-fast-image";
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TextInput,
+  TouchableOpacity,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  Alert,
+  SafeAreaView,
+  ActivityIndicator,
+} from 'react-native';
+import Ionicons from 'react-native-vector-icons/Ionicons';
+import { useNavigation } from '@react-navigation/native';
+import { useImagePicker } from '../../../hooks/useImagePicker';
+import FastImage from 'react-native-fast-image';
+import { useCreateGroup } from '../../../hooks/useGroupData';
 
+// --- Theme ---
 const COLORS = {
-  black: '#000000',
-  white: '#FFFFFF',
-  bg: '#FFFFFF', // Pure white background
-  placeholder: '#F2F2F7', // System Gray 6
-  textSecondary: '#8E8E93',
-  border: '#E5E5EA',
+    bg: '#FFFFFF',
+    textPrimary: '#000000',
+    textSecondary: '#8E8E93',
+    placeholder: '#C7C7CC',
+    button: '#000000',
+    buttonText: '#FFFFFF',
+    border: '#E5E5EA',
+    bannerPlaceholder: '#F2F2F7',
 };
 
 const CreateGroupDetailsScreen = () => {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
+  const navigation = useNavigation<any>();
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
   const [imageUri, setImageUri] = useState<string | undefined>(undefined);
-  const route = useRoute()
-  const {communityId} = route.params as any
 
-  const navigation = useNavigation();
+  const { mutateAsync: createGroup, isPending: isCreating } = useCreateGroup();
+
+  const { pickImages } = useImagePicker();
 
   const onPickImage = () => {
-    launchImageLibrary({ mediaType: 'photo', quality: 0.8 }, (response: ImagePickerResponse) => {
-      if (response.didCancel) return;
-      if (response.errorMessage) {
-        Alert.alert('Error', response.errorMessage);
-        return;
-      } 
-      if (response.assets && response.assets[0]?.uri) {
-        setImageUri(response.assets[0].uri);
-      }
+    pickImages({ quality: 0.8 }, ([asset]) => {
+      if (asset) setImageUri(asset.uri);
     });
   };
 
-  const onContinue = () => {
+  const onContinue = async () => {
     if (!name.trim()) return;
-
-    (navigation as any).navigate("CreateGroupSettings", {
-      name: name.trim(),
-      description: description.trim(),
-      imageUri: imageUri ?? null,
-      communityId: communityId
-    });
+    try {
+      const newGroup = await createGroup({
+        data: { name: name.trim(), description: description.trim() || undefined },
+        imageUri: imageUri ?? null,
+      });
+      navigation.navigate("ShareGroup", {
+        groupId: newGroup.id,
+        fromCreateFlow: true,
+      });
+    } catch (e: any) {
+      Alert.alert('Failed to create group', e?.message ?? 'Please try again.');
+    }
   };
 
-  const isButtonDisabled = !name.trim();
+  const isButtonDisabled = !name.trim() || isCreating;
 
   return (
     <View style={styles.root}>
       <KeyboardAvoidingView 
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={{ flex: 1 }}
-        keyboardVerticalOffset={Platform.OS === "ios" ? 88 : 0} // Adjust for header height
       >
-        <ScrollView contentContainerStyle={styles.scrollContent}>
-          
-          {/* 1. Cover Photo Picker */}
-          <TouchableOpacity 
-            style={styles.bannerPicker} 
-            onPress={onPickImage}
-            activeOpacity={0.9}
-          >
-            {imageUri ? (
-              <FastImage 
-                source={{ uri: imageUri }} 
-                style={styles.bannerImage} 
-                resizeMode={FastImage.resizeMode.cover}
-              />
-            ) : (
-              <View style={styles.bannerPlaceholder}>
-                <View style={styles.iconCircle}>
-                   <Ionicons name="camera" size={24} color={COLORS.black} />
-                </View>
-                <Text style={styles.bannerText}>Add Cover Photo</Text>
-              </View>
-            )}
-
-            {/* Edit Badge (Only shows if image exists) */}
-            {imageUri && (
-                <View style={styles.editBadge}>
-                    <Ionicons name="pencil" size={14} color="#FFF" />
-                </View>
-            )}
-          </TouchableOpacity>
-
-          {/* 2. Form Fields */}
-          <View style={styles.formContainer}>
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
             
-            <View style={styles.inputGroup}>
-                <Text style={styles.label}>GROUP NAME</Text>
-                <TextInput
+            {/* 1. Cover Photo Picker */}
+            <TouchableOpacity 
+              style={styles.bannerPicker} 
+              onPress={onPickImage}
+              activeOpacity={0.9}
+            >
+              {imageUri ? (
+                <FastImage 
+                    source={{ uri: imageUri }} 
+                    style={styles.bannerImage} 
+                    resizeMode={FastImage.resizeMode.cover} 
+                />
+              ) : (
+                <View style={styles.bannerPlaceholder}>
+                    <View style={styles.iconCircle}>
+                      <Ionicons name="camera" size={24} color={COLORS.textPrimary} />
+                    </View>
+                    <Text style={styles.bannerText}>Add Group Cover</Text>
+                </View>
+              )}
+              
+              {imageUri && (
+                <View style={styles.editBadge}>
+                  <Ionicons name="pencil" size={14} color="#FFF" />
+                </View>
+              )}
+            </TouchableOpacity>
+
+            {/* 2. Form Inputs */}
+            <View style={styles.formContainer}>
+                
+                {/* Name Input */}
+                <View style={styles.titleInputWrapper}>
+                  <Text style={styles.label}>GROUP NAME</Text>
+                  <TextInput
                     style={styles.nameInput}
                     placeholder="Name your group"
-                    placeholderTextColor="#C7C7CC"
+                    placeholderTextColor={COLORS.placeholder}
                     value={name}
                     onChangeText={setName}
                     returnKeyType="next"
-                    autoFocus
-                />
-            </View>
+                    autoCorrect={false}
+                    autoCapitalize="words"
+                  />
+                </View>
 
-            <View style={styles.inputGroup}>
-                <Text style={styles.label}>DESCRIPTION</Text>
-                <TextInput
+                {/* Description Input */}
+                <View style={styles.inputGroup}>
+                  <Text style={styles.label}>DESCRIPTION</Text>
+                  <TextInput
                     style={styles.descriptionInput}
                     placeholder="What is this group about? (Optional)"
-                    placeholderTextColor="#C7C7CC"
+                    placeholderTextColor={COLORS.placeholder}
                     multiline
                     value={description}
                     onChangeText={setDescription}
                     textAlignVertical="top"
-                />
+                  />
+                </View>
+
             </View>
 
-          </View>
         </ScrollView>
 
-        {/* 3. Footer Action */}
+        {/* 3. Sticky Footer */}
         <SafeAreaView style={styles.footer}>
             <TouchableOpacity
                 style={[styles.continueButton, isButtonDisabled && styles.buttonDisabled]}
                 onPress={onContinue}
                 disabled={isButtonDisabled}
+                activeOpacity={0.8}
             >
-                <Text style={styles.buttonText}>Continue</Text>
-                <Ionicons name="arrow-forward" size={18} color="#FFF" style={{marginLeft: 8}} />
+                {isCreating ? (
+                  <ActivityIndicator color="#FFF" size="small" />
+                ) : (
+                  <View style={styles.buttonContent}>
+                      <Text style={styles.buttonText}>Create Group</Text>
+                      <Ionicons name="arrow-forward" size={18} color="#FFF" />
+                  </View>
+                )}
             </TouchableOpacity>
         </SafeAreaView>
 
@@ -139,23 +159,21 @@ const CreateGroupDetailsScreen = () => {
     </View>
   );
 };
-
-export default CreateGroupDetailsScreen;
-
+  
 const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: COLORS.bg,
   },
   scrollContent: {
-      paddingBottom: 40,
+    paddingBottom: 40,
   },
-
+  
   // --- Banner Picker ---
   bannerPicker: {
     height: 220,
     width: '100%',
-    backgroundColor: COLORS.placeholder,
+    backgroundColor: COLORS.bannerPlaceholder,
     position: 'relative',
   },
   bannerImage: {
@@ -186,67 +204,81 @@ const styles = StyleSheet.create({
       color: COLORS.textSecondary,
   },
   editBadge: {
-      position: 'absolute',
-      bottom: 16,
-      right: 16,
-      backgroundColor: 'rgba(0,0,0,0.6)',
-      padding: 8,
-      borderRadius: 20,
+    position: 'absolute',
+    bottom: 16,
+    right: 16,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    padding: 8,
+    borderRadius: 20,
   },
 
   // --- Form ---
   formContainer: {
     paddingHorizontal: 24,
     paddingTop: 32,
-    gap: 32, // Space between input groups
-  },
-  inputGroup: {
-      gap: 12,
+    gap: 32,
   },
   label: {
-      fontSize: 11,
-      fontWeight: '700',
-      color: COLORS.textSecondary,
-      letterSpacing: 1, // Uppercase tracking
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+    letterSpacing: 1, // Uppercase Tracking
+    marginBottom: 8,
+  },
+  
+  // Title Input
+  titleInputWrapper: {
+      gap: 0,
   },
   nameInput: {
-    fontSize: 28, // Large Title Style
+    fontSize: 28,
     fontWeight: '700',
-    color: COLORS.black,
-    paddingVertical: 0, // Tighten up
+    color: COLORS.textPrimary,
+    paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
-    paddingBottom: 12,
+  },
+
+  // Description Input
+  inputGroup: {
+      gap: 0,
   },
   descriptionInput: {
-    fontSize: 17, // Body Style
-    color: COLORS.black,
-    minHeight: 80,
+    fontSize: 16,
+    color: COLORS.textPrimary,
+    minHeight: 100,
     lineHeight: 24,
+    marginTop: 4,
   },
 
   // --- Footer ---
   footer: {
-      paddingHorizontal: 24,
-      paddingVertical: 12,
-      borderTopWidth: 1,
-      borderTopColor: COLORS.placeholder,
-      backgroundColor: COLORS.white,
+    backgroundColor: COLORS.bg,
+    borderTopWidth: 1,
+    borderTopColor: '#F2F2F2',
+    paddingHorizontal: 24,
+    paddingVertical: 12,
   },
   continueButton: {
-    backgroundColor: COLORS.black,
-    height: 56, // Taller touch target
-    borderRadius: 28, // Pill shape
-    flexDirection: 'row',
+    backgroundColor: COLORS.button,
+    height: 56,
+    borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  buttonContent: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+  },
   buttonDisabled: {
-    backgroundColor: '#E5E5EA', // Disabled Grey
+    backgroundColor: '#E5E5EA',
   },
   buttonText: {
-    color: COLORS.white,
+    color: COLORS.buttonText,
     fontSize: 17,
     fontWeight: '600',
   },
 });
+
+export default CreateGroupDetailsScreen;

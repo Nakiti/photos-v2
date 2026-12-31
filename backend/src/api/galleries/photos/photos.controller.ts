@@ -1,8 +1,9 @@
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import * as photosService from './photos.service.js';
+import { RateLimitError } from './photos.service.js';
 import * as galleriesService from '../galleries.service.js';
-import { getPhotosQuerySchema, presignBodySchema, confirmBodySchema, updatePhotoVisibilitySchema } from './photos.validation.js';
+import { getPhotosQuerySchema, presignBodySchema, confirmBodySchema } from './photos.validation.js';
 import * as membersService from '../members/members.service.js';
 
 /**
@@ -18,10 +19,8 @@ export async function getPhotosForGallery(req: Request, res: Response) {
     if (!access) return res.status(403).json({ message: 'Forbidden' });
 
     const parsed = getPhotosQuerySchema.parse({ query: req.query });
-    const { page, limit, tagId } = parsed.query as { page: number; limit: number; tagId?: string };
-    const result = await photosService.listPhotos(galleryId, page, limit, tagId, userId);
-
-    console.log("photos result ", result)
+    const { page, limit, tagId, since } = parsed.query as { page: number; limit: number; tagId?: string; since?: string };
+    const result = await photosService.listPhotos(galleryId, page, limit, tagId, userId, since);
     return res.status(200).json(result);
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -58,17 +57,15 @@ export async function requestPresignedUrl(req: Request, res: Response) {
     if (!access) return res.status(403).json({ message: 'Forbidden' });
 
     const parsed = presignBodySchema.parse({ body: req.body });
-    const { contentType } = parsed.body;
-    const presign = await photosService.createPresignedUploadUrls(galleryId, contentType, userId);
+    const { contentType, clientId } = parsed.body as { contentType: string; clientId?: string };
+    const presign = await photosService.createPresignedUploadUrls(galleryId, contentType, userId, clientId);
 
-    console.log("presign urls ", presign)
     return res.status(200).json(presign);
   } catch (error) {
-    console.log(error)
-
     if (error instanceof z.ZodError) {
       return res.status(400).json({ message: 'Validation failed', errors: error.flatten().fieldErrors });
     }
+    (req as any).log.error({ err: error, galleryId: req.params.galleryId }, 'presign error');
     return res.status(500).json({ message: 'Failed to create presigned URL' });
   }
 }
@@ -86,15 +83,22 @@ export async function confirmPhotoUpload(req: Request, res: Response) {
     if (!access) return res.status(403).json({ message: 'Forbidden' });
 
     const parsed = confirmBodySchema.parse({ body: req.body });
-    const { s3Key, s3Url, tagIds, thumbnailKey, thumbnailUrl } = parsed.body as { s3Key: string; s3Url?: string; tagIds?: string[]; thumbnailKey: string; thumbnailUrl: string };
-    const photo = await photosService.confirmUploadedPhoto(userId, galleryId, s3Key, s3Url, tagIds, thumbnailUrl, thumbnailKey);
+    const { s3Key, s3Url, tagIds, thumbnailKey, thumbnailUrl, clientId } = parsed.body as { s3Key: string; s3Url?: string; tagIds?: string[]; thumbnailKey: string; thumbnailUrl: string; clientId?: string };
+    const photo = await photosService.confirmUploadedPhoto(userId, galleryId, s3Key, thumbnailUrl, thumbnailKey, s3Url, tagIds, clientId);
     return res.status(201).json(photo);
   } catch (error) {
-    console.log(error)
-
     if (error instanceof z.ZodError) {
       return res.status(400).json({ message: 'Validation failed', errors: error.flatten().fieldErrors });
     }
+    if (error instanceof RateLimitError) {
+      return res.status(429).json({
+        message: 'Upload limit exceeded',
+        currentCount: error.currentCount,
+        limit: error.limit,
+        retryAfter: 3600,
+      });
+    }
+    (req as any).log.error({ err: error, galleryId: req.params.galleryId }, 'confirm upload error');
     return res.status(500).json({ message: 'Failed to confirm photo upload' });
   }
 }
@@ -113,44 +117,87 @@ export async function deletePhoto(req: Request, res: Response) {
 }
 
 /**
- * PATCH /api/v1/galleries/:galleryId/photos/:photoId/visibility
- * Update photo visibility status. Only allowed for gallery owner or admin.
+ * GET /api/v1/galleries/:galleryId/photos/:photoId/like
  */
-export async function updatePhotoVisibility(req: Request, res: Response) {
+export async function getPhotoLikeStatus(req: Request, res: Response) {
   const userId = (req as any).user?.id as string | undefined;
   if (!userId) return res.status(401).json({ message: 'Unauthorized' });
+  const { galleryId, photoId } = req.params as { galleryId: string; photoId: string };
   try {
-    const { galleryId, photoId } = req.params as { galleryId: string; photoId: string };
-    const parsed = updatePhotoVisibilitySchema.parse({ body: req.body });
-    const { visible } = parsed.body;
-
-    const updated = await photosService.updatePhotoVisibility(userId, galleryId, photoId, visible);
-    if (!updated) return res.status(403).json({ message: 'Forbidden' });
-    return res.status(200).json(updated);
-  } catch (error) {
-    if (error instanceof z.ZodError) {
-      return res.status(400).json({ message: 'Validation failed', errors: error.flatten().fieldErrors });
-    }
-    return res.status(500).json({ message: 'Failed to update photo visibility' });
+    const result = await photosService.getPhotoLikeStatus(userId, galleryId, photoId);
+    return res.status(200).json(result);
+  } catch (error: any) {
+    if (error.message === 'Forbidden') return res.status(403).json({ message: 'Forbidden' });
+    return res.status(500).json({ message: 'Failed to get like status' });
   }
 }
 
 /**
- * POST /api/v1/galleries/:galleryId/photos/approve-all
- * Approve all in-review photos in a gallery. Only allowed for gallery owner or admin.
+ * POST /api/v1/galleries/:galleryId/photos/:photoId/like
  */
-export async function approveAllPhotos(req: Request, res: Response) {
+export async function likePhoto(req: Request, res: Response) {
   const userId = (req as any).user?.id as string | undefined;
   if (!userId) return res.status(401).json({ message: 'Unauthorized' });
+  const { galleryId, photoId } = req.params as { galleryId: string; photoId: string };
   try {
-    const { galleryId } = req.params as { galleryId: string };
-    
-    // Get all in-review photos for this gallery
-    const result = await photosService.approveAllInReviewPhotos(userId, galleryId);
-    if (!result) return res.status(403).json({ message: 'Forbidden' });
+    const result = await photosService.likePhoto(userId, galleryId, photoId);
     return res.status(200).json(result);
-  } catch (error) {
-    return res.status(500).json({ message: 'Failed to approve photos' });
+  } catch (error: any) {
+    if (error.message === 'Forbidden') return res.status(403).json({ message: 'Forbidden' });
+    if (error.message === 'Not found') return res.status(404).json({ message: 'Photo not found' });
+    return res.status(500).json({ message: 'Failed to like photo' });
+  }
+}
+
+/**
+ * DELETE /api/v1/galleries/:galleryId/photos/:photoId/like
+ */
+export async function unlikePhoto(req: Request, res: Response) {
+  const userId = (req as any).user?.id as string | undefined;
+  if (!userId) return res.status(401).json({ message: 'Unauthorized' });
+  const { galleryId, photoId } = req.params as { galleryId: string; photoId: string };
+  try {
+    const result = await photosService.unlikePhoto(userId, galleryId, photoId);
+    return res.status(200).json(result);
+  } catch (error: any) {
+    if (error.message === 'Forbidden') return res.status(403).json({ message: 'Forbidden' });
+    return res.status(500).json({ message: 'Failed to unlike photo' });
+  }
+}
+
+/**
+ * GET /api/v1/galleries/:galleryId/photos/liked
+ * Returns IDs of photos liked by the current user in a gallery.
+ */
+export async function getLikedPhotoIds(req: Request, res: Response) {
+  const userId = (req as any).user?.id as string | undefined;
+  if (!userId) return res.status(401).json({ message: 'Unauthorized' });
+  const { galleryId } = req.params as { galleryId: string };
+  try {
+    const photoIds = await photosService.getMyLikedPhotoIds(userId, galleryId);
+    return res.status(200).json({ photoIds });
+  } catch {
+    return res.status(500).json({ message: 'Failed to fetch liked photos' });
+  }
+}
+
+/**
+ * GET /api/v1/galleries/:galleryId/photos/deleted-since
+ * Returns photo IDs soft-deleted since a given timestamp. Used for delta reconciliation.
+ */
+export async function getDeletedPhotoIds(req: Request, res: Response) {
+  const userId = (req as any).user?.id as string | undefined;
+  if (!userId) return res.status(401).json({ message: 'Unauthorized' });
+  const { galleryId } = req.params as { galleryId: string };
+  const { since } = req.query as { since?: string };
+  if (!since) return res.status(400).json({ message: 'since is required' });
+  try {
+    const access = await galleriesService.getGalleryDetails(userId, galleryId);
+    if (!access) return res.status(403).json({ message: 'Forbidden' });
+    const deletedIds = await photosService.getDeletedPhotoIdsSince(galleryId, since);
+    return res.status(200).json({ deletedIds });
+  } catch {
+    return res.status(500).json({ message: 'Failed to fetch deleted photo IDs' });
   }
 }
 

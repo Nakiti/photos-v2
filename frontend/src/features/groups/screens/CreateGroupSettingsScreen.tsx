@@ -1,19 +1,16 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { 
-  View, 
-  Text, 
-  StyleSheet, 
-  Switch, 
-  TouchableOpacity, 
-  Alert, 
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
   ScrollView,
+  SafeAreaView,
   StatusBar,
-  SafeAreaView
+  Alert,
 } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { useCreateGallery, useUpdateGallery } from '../../../hooks/useGalleryData';
-import { useAddCommunityMembersToGallery } from '../../../hooks/useMembershipData';
-import { useCommunity } from '../../../hooks/useCommunityData';
+import { useCreateGroup, useUpdateGroup } from '../../../hooks/useGroupData';
 
 // --- Theme ---
 const COLORS = {
@@ -29,7 +26,6 @@ type RouteParams = {
   name: string;
   description?: string;
   imageUri?: string | null;
-  communityId?: string;
 };
 
 // --- Reusable Segment Component ---
@@ -72,175 +68,86 @@ const Segment = <T extends string,>({
 const CreateGroupSettingsScreen = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { name, description, imageUri, communityId } = (route.params || {}) as RouteParams;
+  const { name, description, imageUri } = (route.params || {}) as RouteParams;
 
   // --- Hooks ---
-  const { mutateAsync: createGallery, isPending: isCreating } = useCreateGallery();
-  const { mutateAsync: updateGallery } = useUpdateGallery();
-  const { mutateAsync: addCommunityMembers, isPending: isAddingMembers } = useAddCommunityMembersToGallery();
-  const { community } = useCommunity(communityId || null);
-
+  const { mutateAsync: createGroup, isPending: isCreating } = useCreateGroup();
+  const { mutateAsync: updateGroup } = useUpdateGroup();
+  
   // --- State ---
-  const [joinRequiresApproval, setJoinRequiresApproval] = useState<boolean>(true); // Default true for groups
   const [addPermission, setAddPermission] = useState<'ANYONE' | 'ADMIN'>('ADMIN');
-  const [deletePermission, setDeletePermission] = useState<'ADMINS_AUTHORS' | 'ADMIN'>('ADMINS_AUTHORS');
-  const [addAllCommunityMembers, setAddAllCommunityMembers] = useState<boolean>(false);
-  const [inheritCommunitySettings, setInheritCommunitySettings] = useState<boolean>(false);
-
-  // Sync settings
-  useEffect(() => {
-    if (inheritCommunitySettings && community) {
-      const c: any = community;
-      setJoinRequiresApproval(c.joinRequiresApproval ?? true);
-      setAddPermission((c.addPermission as 'ANYONE' | 'ADMIN') ?? 'ADMIN');
-      setDeletePermission((c.deletePermission as 'ADMINS_AUTHORS' | 'ADMIN') ?? 'ADMINS_AUTHORS');
-    }
-  }, [inheritCommunitySettings, community]);
-
-  // Settings Payload
-  const settingsToSave = useMemo(() => {
-    if (inheritCommunitySettings && community) {
-      const c: any = community;
-      return {
-        joinRequiresApproval: c.joinRequiresApproval ?? true,
-        addPermission: (c.addPermission as 'ANYONE' | 'ADMIN') ?? 'ADMIN',
-        deletePermission: (c.deletePermission as 'ADMINS_AUTHORS' | 'ADMIN') ?? 'ADMINS_AUTHORS',
-      };
-    }
-    return { joinRequiresApproval, addPermission, deletePermission };
-  }, [inheritCommunitySettings, community, joinRequiresApproval, addPermission, deletePermission]);
+  const [deletePermission, setDeletePermission] = useState<'ADMINS_AUTHORS' | 'ADMIN'>('ADMIN');
 
   // --- Save Handler ---
   const onSave = async () => {
     if (!name) return Alert.alert('Error', 'Missing group name.');
 
     try {
-      // 1. Create Gallery
-      const newGallery = await createGallery({
-        galleryData: {
+      // 1. Create Group
+      const newGroup = await createGroup({
+        data: {
           name,
-          type: 'GROUP',
-          communityId: communityId || undefined,
+          description: description || undefined,
         },
         imageUri: imageUri ?? null,
       });
 
-      // 2. Update Settings
-      await updateGallery({
-        galleryId: newGallery.id,
-        data: { ...settingsToSave } as any,
+      // 2. Update Settings (since they're not in create schema)
+      await updateGroup({
+        groupId: newGroup.id,
+        data: {
+          addPermission,
+          deletePermission,
+        } as any,
       });
 
-      // 3. Add Members
-      if (addAllCommunityMembers && communityId) {
-        try {
-          const result = await addCommunityMembers({ galleryId: newGallery.id, communityId });
-          // Optional: handle partial success warnings here
-        } catch (memberError) {
-          console.warn('Failed to add members automatically', memberError);
-        }
-      }
-
-      navigation.navigate('AddGroupMembers', { galleryId: newGallery.id });
-      
+      // 3. Navigate to Add Members
+      navigation.navigate("AddGroupMembers", { groupId: newGroup.id });
     } catch (e: any) {
       Alert.alert('Failed to create group', e?.message ?? 'Please try again.');
     }
   };
 
-  const isLoading = isCreating || isAddingMembers;
+  const isLoading = isCreating;
 
   return (
     <View style={styles.root}>
       <StatusBar barStyle="dark-content" />
       
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        
-        {/* --- Section 1: Membership --- */}
-        <View style={styles.sectionHeaderContainer}>
-            <Text style={styles.sectionHeader}>MEMBERSHIP</Text>
-        </View>
+      <ScrollView 
+        style={styles.container} 
+        contentContainerStyle={styles.contentContainer}
+        showsVerticalScrollIndicator={false}
+      >
 
-        <View style={styles.row}>
-            <View style={styles.textStack}>
-                <Text style={styles.rowLabel}>Require Approval</Text>
-                <Text style={styles.rowSubtext}>Admins must approve new members.</Text>
-            </View>
-            <Switch 
-                value={joinRequiresApproval} 
-                onValueChange={setJoinRequiresApproval}
-                trackColor={{ false: COLORS.toggleTrack, true: COLORS.tint }}
-                thumbColor="#FFF"
-                ios_backgroundColor={COLORS.toggleTrack}
-                disabled={inheritCommunitySettings && !!communityId}
-            />
-        </View>
-
-        {communityId && (
-            <View style={styles.row}>
-                <View style={styles.textStack}>
-                    <Text style={styles.rowLabel}>Sync Members</Text>
-                    <Text style={styles.rowSubtext}>Auto-add members from community.</Text>
-                </View>
-                <Switch 
-                    value={addAllCommunityMembers} 
-                    onValueChange={setAddAllCommunityMembers}
-                    trackColor={{ false: COLORS.toggleTrack, true: COLORS.tint }}
-                    thumbColor="#FFF"
-                    ios_backgroundColor={COLORS.toggleTrack}
-                />
-            </View>
-        )}
-
-        {/* --- Spacer --- */}
-        <View style={styles.sectionSpacer} />
-
-        {/* --- Section 2: Permissions --- */}
+        {/* --- Section: Permissions --- */}
         <View style={styles.sectionHeaderContainer}>
             <Text style={styles.sectionHeader}>PERMISSIONS</Text>
         </View>
-          
-        {communityId && (
-            <View style={styles.row}>
-                <View style={styles.textStack}>
-                    <Text style={styles.rowLabel}>Inherit Settings</Text>
-                    <Text style={styles.rowSubtext}>Use defaults from {community?.name}.</Text>
-                </View>
-                <Switch 
-                    value={inheritCommunitySettings} 
-                    onValueChange={setInheritCommunitySettings}
-                    trackColor={{ false: COLORS.toggleTrack, true: COLORS.tint }}
-                    thumbColor="#FFF"
-                    ios_backgroundColor={COLORS.toggleTrack}
-                />
-            </View>
-        )}
 
-        {/* Segment: Who can add? */}
+        {/* Permission: Add Members (Matching your CommunitySettings logic) */}
         <View style={styles.controlRow}>
-            <Text style={styles.controlLabel}>Who can post photos?</Text>
+            <Text style={styles.controlLabel}>Who can invite members?</Text>
             <Segment
-                options={[
-                    { label: 'Admins', value: 'ADMIN' },
-                    { label: 'Everyone', value: 'ANYONE' },
-                ]}
-                value={addPermission}
-                onChange={setAddPermission}
-                disabled={inheritCommunitySettings && !!communityId}
+              options={[
+                { label: 'Admins', value: 'ADMIN' },
+                { label: 'Everyone', value: 'ANYONE' },
+              ]}
+              value={addPermission}
+              onChange={setAddPermission}
             />
         </View>
 
-        {/* Segment: Who can delete? */}
+        {/* Permission: Delete Photos */}
         <View style={styles.controlRow}>
             <Text style={styles.controlLabel}>Who can delete photos?</Text>
             <Segment
-                options={[
-                    { label: 'Admins', value: 'ADMIN' },
-                    { label: 'Authors', value: 'ADMINS_AUTHORS' },
-                ]}
-                value={deletePermission}
-                onChange={setDeletePermission}
-                disabled={inheritCommunitySettings && !!communityId}
+              options={[
+                { label: 'Admins Only', value: 'ADMIN' },
+                { label: 'Admins & Authors', value: 'ADMINS_AUTHORS' },
+              ]}
+              value={deletePermission}
+              onChange={setDeletePermission}
             />
         </View>
 
@@ -250,11 +157,11 @@ const CreateGroupSettingsScreen = () => {
       <SafeAreaView style={styles.footer}>
         <TouchableOpacity
           activeOpacity={0.8}
-          style={[styles.createButton, isLoading && styles.disabledButton]}
+          style={[styles.saveButton, isLoading && styles.saveButtonDisabled]}
           onPress={onSave}
           disabled={isLoading}
         >
-          <Text style={styles.buttonText}>
+          <Text style={styles.saveText}>
             {isLoading ? 'Creating Group...' : 'Create Group'}
           </Text>
         </TouchableOpacity>
@@ -268,7 +175,10 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.bg,
   },
-  scrollContent: {
+  container: {
+    flex: 1,
+  },
+  contentContainer: {
     paddingVertical: 24,
     paddingHorizontal: 24,
   },
@@ -298,8 +208,8 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
   },
   textStack: {
-      flex: 1,
-      paddingRight: 16,
+    flex: 1,
+    paddingRight: 16,
   },
   rowLabel: {
     fontSize: 16,
@@ -315,25 +225,25 @@ const styles = StyleSheet.create({
 
   // --- Controls ---
   controlRow: {
-      paddingVertical: 16,
+    paddingVertical: 16,
   },
   controlLabel: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: COLORS.textPrimary,
-      marginBottom: 12,
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+    marginBottom: 12,
   },
 
   // --- Segment ---
   segmentContainer: {
     flexDirection: 'row',
-    backgroundColor: '#F5F5F5', // Very light gray track
+    backgroundColor: '#F5F5F5',
     padding: 2,
     borderRadius: 8,
     height: 40,
   },
   segmentDisabled: {
-      opacity: 0.5,
+    opacity: 0.5,
   },
   segmentItem: {
     flex: 1,
@@ -367,17 +277,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingVertical: 12,
   },
-  createButton: {
+  saveButton: {
     backgroundColor: '#000000',
     height: 56,
     borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  disabledButton: {
+  saveButtonDisabled: {
     backgroundColor: '#E5E5EA',
   },
-  buttonText: {
+  saveText: {
     color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '600',

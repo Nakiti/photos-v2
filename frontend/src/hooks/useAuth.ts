@@ -5,10 +5,39 @@ import apiClient from '../services/apiClient';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { syncCurrentUser } from '../services/sync/user.sync';
 import { useDatabase } from '@nozbe/watermelondb/react';
-import { getMyProfile } from '../services/api/userService';
+import { getMyProfile, addDeviceToken, removeDeviceToken } from '../services/api/userService';
 import User from '../db/models/User';
 import { AxiosError } from 'axios';
 import { socket } from '../services/socketClient';
+import { Platform } from 'react-native';
+import messaging from '@react-native-firebase/messaging';
+import { useDeepLinkStore } from '../stores/deepLink.store';
+import { navigateParsedLink } from './useDeepLinks';
+
+export async function registerPushToken() {
+  try {
+    const authStatus = await messaging().requestPermission();
+    const granted =
+      authStatus === messaging.AuthorizationStatus.AUTHORIZED ||
+      authStatus === messaging.AuthorizationStatus.PROVISIONAL;
+    if (!granted) return;
+
+    const token = await messaging().getToken();
+    await addDeviceToken({
+      token,
+      platform: Platform.OS as 'ios' | 'android',
+    });
+  } catch {
+    // Push registration is best-effort — never block the auth flow
+  }
+}
+
+function processPendingDeepLink() {
+  const { pendingLink, clearPendingLink } = useDeepLinkStore.getState();
+  if (!pendingLink) return;
+  clearPendingLink();
+  setTimeout(() => navigateParsedLink(pendingLink), 300);
+}
 
 // This hook provides an easy-to-use interface for authentication logic
 export const useAuth = () => {
@@ -20,23 +49,21 @@ export const useAuth = () => {
     const { mutateAsync: register, isPending: isRegistering } = useMutation({
       mutationFn: authService.register,
       onSuccess: async (data) => {
-        const { user: newUser, token: newToken } = data;
-        // 1. Store the token securely
+        const { user: newUser, token: newToken, refreshToken } = data;
         await Keychain.setGenericPassword('userToken', newToken);
-        // 2. Update the API client header
+        await Keychain.setGenericPassword('refresh', refreshToken, { service: 'focal_refresh_token' });
         apiClient.defaults.headers.common['Authorization'] = `Bearer ${newToken}`;
-        // 3. Fetch full user profile (includes handle, avatarUrl, etc.)
         const userProfile = await getMyProfile();
-        // 4. Update the global state with full profile
         setUser(userProfile);
         setToken(newToken);
-        // 5. Sync user to local database
         await syncCurrentUser(database, userProfile);
-        // 6. Connect socket for real-time updates
+        await Keychain.setGenericPassword('user', userProfile.id, { service: 'focal_user_id' });
         if (!socket.connected) {
           socket.connect();
           console.log('[Auth] Socket connection initiated after registration');
         }
+        registerPushToken();
+        processPendingDeepLink();
       },
       onError: (error) => {
         console.error('Registration failed:', error);
@@ -48,21 +75,21 @@ export const useAuth = () => {
     const { mutateAsync: login, isPending: isLoggingIn } = useMutation({
       mutationFn: authService.login,
       onSuccess: async (data) => {
-        const { user: loggedInUser, token: newToken } = data;
+        const { user: loggedInUser, token: newToken, refreshToken } = data;
         await Keychain.setGenericPassword('userToken', newToken);
+        await Keychain.setGenericPassword('refresh', refreshToken, { service: 'focal_refresh_token' });
         apiClient.defaults.headers.common['Authorization'] = `Bearer ${newToken}`;
-        // Fetch full user profile (includes handle, avatarUrl, etc.)
         const userProfile = await getMyProfile();
         setUser(userProfile);
         setToken(newToken);
-
         await syncCurrentUser(database, userProfile);
-        
-        // Connect socket for real-time updates
+        await Keychain.setGenericPassword('user', userProfile.id, { service: 'focal_user_id' });
         if (!socket.connected) {
           socket.connect();
           console.log('[Auth] Socket connection initiated after login');
         }
+        registerPushToken();
+        processPendingDeepLink();
       },
       onError: (error) => {
         console.error('Login failed:', error);
@@ -71,17 +98,39 @@ export const useAuth = () => {
   
     const logout = async () => {
       try {
-        // Disconnect socket before clearing auth state
+        // Revoke refresh token on the server so it can't be used to obtain new access tokens
+        try {
+          const refreshCreds = await Keychain.getGenericPassword({ service: 'focal_refresh_token' });
+          if (refreshCreds) {
+            await authService.logout(refreshCreds.password);
+          }
+        } catch {
+          // Best-effort — don't block logout if server is unreachable
+        }
+
+        // Remove FCM device token so push notifications stop immediately
+        try {
+          const fcmToken = await messaging().getToken();
+          await removeDeviceToken(fcmToken);
+          await messaging().deleteToken();
+        } catch {
+          // Best-effort
+        }
+
         if (socket.connected) {
           socket.disconnect();
           console.log('[Auth] Socket disconnected on logout');
         }
-        
-        await Keychain.resetGenericPassword();
+
+        await Promise.all([
+          Keychain.resetGenericPassword(),
+          Keychain.resetGenericPassword({ service: 'focal_user_id' }),
+          Keychain.resetGenericPassword({ service: 'focal_refresh_token' }),
+        ]);
         delete apiClient.defaults.headers.common['Authorization'];
         storeLogout();
-        // Invalidate all queries to clear cached data upon logout
         queryClient.clear();
+        await database.unsafeResetDatabase();
       } catch (error) {
         console.error('Logout failed:', error);
       }
@@ -101,13 +150,29 @@ export const useAuth = () => {
           let foundLocalUser = false;
           try {
              console.log('[Auth] Attempting to load user from local DB...');
+             // Read the persisted user ID so we restore the exact right user record,
+             // not just whatever happens to be first in the table.
+             const userIdCreds = await Keychain.getGenericPassword({ service: 'focal_user_id' });
+             const storedUserId = userIdCreds ? userIdCreds.password : null;
+
              const usersCollection = database.collections.get<User>('users');
-             // Since we might not have the ID yet, grab the first user (assuming single-user device context)
-             // or matching ID if we had it persisted elsewhere
-             const allUsers = await usersCollection.query().fetch();
-             
-             if (allUsers.length > 0) {
-                 const localUser = allUsers[0];
+             let localUser: User | null = null;
+
+             if (storedUserId) {
+               try {
+                 localUser = await usersCollection.find(storedUserId);
+               } catch {
+                 // Record not found — fall through to null
+               }
+             }
+
+             // Fallback for existing installs that don't have the stored ID yet
+             if (!localUser) {
+               const allUsers = await usersCollection.query().fetch();
+               if (allUsers.length > 0) localUser = allUsers[0];
+             }
+
+             if (localUser) {
                  const localUserProfile = {
                     id: localUser.id,
                     name: localUser.name,
@@ -126,7 +191,6 @@ export const useAuth = () => {
           }
 
           // --- 2. REMOTE VERIFICATION FUNCTION ---
-          // We define this separately so we can choose whether to await it or not
           const verifyAndSyncWithServer = async () => {
             try {
               console.log('[Auth] Verifying session with server...');
@@ -135,21 +199,17 @@ export const useAuth = () => {
               await syncCurrentUser(database, userProfile);
               console.log('[Auth] Server verification success');
 
-              // Connect socket if user is authenticated
               if (!socket.connected) {
                 socket.connect();
                 console.log('[Auth] Socket connection initiated on app load');
               }
+              registerPushToken();
             } catch (error) {
+              // 401s are handled by the apiClient interceptor, which automatically
+              // attempts a token refresh and logs out if the refresh fails.
+              // Any error reaching here is a non-auth failure (network down, server error).
               const axiosError = error as AxiosError;
-              const isAuthError = axiosError.response?.status === 401;
-
-              if (isAuthError) {
-                // Token is invalid/expired - log the user out
-                console.error('[Auth] Token expired (401), logging out');
-                await logout();
-              } else {
-                // Network error or server down - Just warn, keep the user logged in
+              if (axiosError.response?.status !== 401) {
                 console.warn('[Auth] Background sync failed (likely offline). User stays logged in.', error);
               }
             }

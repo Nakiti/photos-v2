@@ -2,7 +2,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import * as usersService from './user.service.js';
-import { addDeviceTokenSchema, updateMyProfileSchema, searchUsersSchema, type AddDeviceTokenDto, type UpdateMyProfileDto, type SearchUsersDto } from './user.validation.js';
+import { addDeviceTokenSchema, removeDeviceTokenSchema, updateMyProfileSchema, searchUsersSchema, avatarPresignSchema, type AddDeviceTokenDto, type RemoveDeviceTokenDto, type UpdateMyProfileDto, type SearchUsersDto } from './user.validation.js';
 
 /**
  * GET /api/v1/users/me 
@@ -34,7 +34,10 @@ export async function updateMyProfile(req: Request, res: Response) {
   try {
     const parsed = updateMyProfileSchema.parse({ body: req.body });
     const data = parsed.body as UpdateMyProfileDto;
-    const updated = await usersService.updateUserProfile(userId, data);
+    const updateData: Partial<{ name: string; avatarUrl: string }> = {};
+    if (data.name !== undefined) updateData.name = data.name;
+    if (data.avatarUrl !== undefined) updateData.avatarUrl = data.avatarUrl;
+    const updated = await usersService.updateUserProfile(userId, updateData);
     return res.status(200).json(updated);
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -73,19 +76,42 @@ export async function addDeviceToken(req: Request, res: Response) {
 }
 
 /**
+ * DELETE /api/v1/users/me/devices
+ * Unregister a device token so the user stops receiving push notifications on this device.
+ */
+export async function removeDeviceToken(req: Request, res: Response) {
+  const userId = (req as any).user?.id as string | undefined;
+  if (!userId) return res.status(401).json({ message: 'Unauthorized' });
+  try {
+    const parsed = removeDeviceTokenSchema.parse({ body: req.body });
+    const { token } = parsed.body as RemoveDeviceTokenDto;
+    await usersService.removeDevice(userId, token);
+    return res.status(204).send();
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ message: 'Validation failed', errors: error.flatten().fieldErrors });
+    }
+    return res.status(500).json({ message: 'Failed to remove device' });
+  }
+}
+
+/**
  * POST /api/v1/users/me/avatar/presign
  * Generates a presigned URL for an avatar upload.
  */
 export const requestAvatarUpload = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = (req as any).user.id;
-    const contentType = req.body.contentType
-    const fileExtension = req.body.fileExtension
-    
+    const parsed = avatarPresignSchema.parse({ body: req.body });
+    const { contentType, fileExtension } = parsed.body;
+
     const { presignedUrl, finalUrl } = await usersService.generateAvatarPresignedUrl(userId, contentType, fileExtension);
 
     res.status(200).json({ presignedUrl, finalUrl });
   } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ message: 'Validation failed', errors: error.flatten().fieldErrors });
+    }
     next(error);
   }
 };
@@ -103,18 +129,9 @@ export async function searchUsers(req: Request, res: Response) {
 
   try {
     const parsed = searchUsersSchema.parse({ query: req.query });
-    const filters = parsed.query;
-    
-    // Build filters object conditionally to satisfy exactOptionalPropertyTypes
-    const searchFilters: Parameters<typeof usersService.searchUsers>[0] = {
-      limit: filters.limit,
-      offset: filters.offset,
-    };
-    
-    if (filters.search !== undefined) searchFilters.search = filters.search;
+    const { search, limit, offset } = parsed.query;
 
-    
-    const result = await usersService.searchUsers(searchFilters);
+    const result = await usersService.searchUsers({ search, limit, offset });
     return res.status(200).json(result);
   } catch (error) {
     if (error instanceof z.ZodError) {

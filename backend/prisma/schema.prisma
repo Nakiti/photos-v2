@@ -23,9 +23,8 @@ model User {
   ownedGalleries Gallery[]     @relation("OwnedGalleries")
   memberships    Membership[]
   photos         Photo[]
+  photoLikes     PhotoLike[]
   devices        Device[]
-  sentFriendRequests Friendship[] @relation("SentFriendRequests")
-  receivedFriendRequests Friendship[] @relation("ReceivedFriendRequests")
   ownedCommunities    Community[]           @relation("OwnedCommunities")
   communityMemberships CommunityMembership[]
   receivedNotifications Notification[] @relation("ReceivedNotifications")
@@ -47,15 +46,16 @@ model Gallery {
   location      String?
   shareableLink String?   @unique
 
-  joinRequiresApproval Boolean @default(false)
-  requirePictureReview Boolean @default(false)
   addPermission        GalleryAddPermission      @default(ADMIN)
   deletePermission     GalleryDeletePermission   @default(ADMINS_AUTHORS)
   editPermission       GalleryEditPermission     @default(ADMIN)
 
-  defaultTagId String? @unique
-  photoCount   Int      @default(0)
-  memberCount  Int      @default(0)
+  joinCode           String?  @unique
+
+  defaultTagId       String? @unique
+  photoCount         Int      @default(0)
+  memberCount        Int      @default(0)
+  uploadLimitPerHour Int      @default(200)
 
   communityId String? 
   community   Community? @relation(fields: [communityId], references: [id], onDelete: SetNull)
@@ -80,11 +80,12 @@ model Community {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  joinRequiresApproval Boolean @default(false)
   addPermission        GalleryAddPermission      @default(ADMIN)
   deletePermission     GalleryDeletePermission   @default(ADMINS_AUTHORS)
   memberCount          Int      @default(0)
   galleryCount         Int      @default(0)
+
+  joinCode             String?  @unique
 
   owner       User                  @relation("OwnedCommunities", fields: [ownerId], references: [id], onDelete: Cascade)
   memberships CommunityMembership[]
@@ -99,7 +100,6 @@ model CommunityMembership {
   communityId String
   joinedAt    DateTime @default(now())
   role        MembershipRole @default(MEMBER)
-  status      MembershipStatus @default(ACCEPTED)
 
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
@@ -129,13 +129,6 @@ enum GalleryEditPermission {
   ANYONE
 }
 
-enum MembershipStatus {
-  PENDING  
-  ACCEPTED 
-  INVITED    
-  BLOCKED    
-}
-
 enum MembershipRole {
   ADMIN   
   MEMBER  
@@ -146,7 +139,6 @@ model Membership {
   userId    String
   galleryId String
   joinedAt  DateTime @default(now())
-  status    MembershipStatus @default(ACCEPTED)
   role      MembershipRole   @default(MEMBER)
   isMuted   Boolean @default(false)
 
@@ -173,14 +165,30 @@ model Photo {
   thumbnailKey String?
   visible     PhotoVisibility @default(VISIBLE)
   createdAt   DateTime @default(now())
+  deletedAt   DateTime?
 
-  gallery  Gallery    @relation(fields: [galleryId], references: [id], onDelete: Cascade) // Cascade delete if gallery is deleted
-  uploader User       @relation(fields: [uploaderId], references: [id], onDelete: Cascade) // Cascade delete if uploader is deleted (adjust if needed)
+  gallery  Gallery    @relation(fields: [galleryId], references: [id], onDelete: Cascade)
+  uploader User       @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
   photoTags PhotoTag[]
+  likes     PhotoLike[]
 
-  @@index([galleryId])
+  @@index([galleryId, deletedAt])
   @@index([uploaderId])
   @@index([visible])
+}
+
+model PhotoLike {
+  id        String   @id @default(uuid())
+  photoId   String
+  userId    String
+  createdAt DateTime @default(now())
+
+  photo Photo @relation(fields: [photoId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([photoId, userId])
+  @@index([photoId])
+  @@index([userId])
 }
 
 model Tag {
@@ -221,28 +229,6 @@ model Device {
   @@index([userId])
 }
 
-model Friendship {
-  id          String           @id @default(uuid())
-  requesterId String
-  receiverId  String
-  status      FriendshipStatus // PENDING, ACCEPTED, BLOCKED
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
-
-  requester User @relation("SentFriendRequests", fields: [requesterId], references: [id], onDelete: Cascade) // Cascade delete if user is deleted
-  receiver  User @relation("ReceivedFriendRequests", fields: [receiverId], references: [id], onDelete: Cascade) // Cascade delete if user is deleted
-
-  @@unique([requesterId, receiverId])
-  @@index([requesterId])
-  @@index([receiverId])
-}
-
-enum FriendshipStatus {
-  PENDING
-  ACCEPTED
-  BLOCKED
-}
-
 enum NotificationType {
   LIKE
   COMMENT
@@ -270,4 +256,3 @@ model Notification {
   @@index([isRead])
   @@index([createdAt])
 }
-

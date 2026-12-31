@@ -8,6 +8,7 @@ export interface UserProfile extends User {
 
 export interface UpdateMyProfileRequest {
   name?: string;
+  bio?: string;
   avatarUrl?: string;
 }
 
@@ -64,6 +65,10 @@ export const addDeviceToken = async (
 ): Promise<{ id?: string; token: string; platform: 'ios' | 'android'; userId?: string }> => {
   const response = await apiClient.post('/api/v1/users/me/devices', req);
   return response.data;
+};
+
+export const removeDeviceToken = async (token: string): Promise<void> => {
+  await apiClient.delete('/api/v1/users/me/devices', { data: { token } });
 };
 
 /**

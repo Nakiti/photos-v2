@@ -12,15 +12,15 @@ import {
   requestIconUpload,
   searchGalleries,
   getRateLimitState,
+  transferOwnership,
+  getShareLink,
 } from './galleries.controller.js';
 import photoRoutes from './photos/photos.routes.js';
 import membersRoutes from './members/members.routes.js';
 import tagsRoutes from './tags/tags.routes.js';
 import {
   joinGallery as joinGalleryAsUser,
-  acceptInvite,
   leaveGallery,
-  inviteMember as inviteMemberAsAdmin,
 } from './members/members.controller.js';
 
 const router = Router();
@@ -77,11 +77,25 @@ router.get('/:galleryId', isAuthenticated, getGalleryDetails);
 router.get('/:galleryId/rate-limit-state', isAuthenticated, getRateLimitState);
 
 /**
+ * @route GET /api/v1/galleries/:galleryId/share-link
+ * @summary Generate a Branch.io deep link for sharing a gallery
+ * @access Private
+ */
+router.get('/:galleryId/share-link', isAuthenticated, getShareLink);
+
+/**
  * @route PUT /api/v1/galleries/:galleryId
  * @summary Update gallery fields (owner only)
  * @access Private
  */
 router.put('/:galleryId', isAuthenticated, updateGallery);
+
+/**
+ * @route PUT /api/v1/galleries/:galleryId/transfer-ownership
+ * @summary Transfer gallery ownership to another accepted member (owner only)
+ * @access Private
+ */
+router.put('/:galleryId/transfer-ownership', isAuthenticated, transferOwnership);
 
 /**
  * @route POST /api/v1/galleries/:galleryId/icon/presign
@@ -117,15 +131,8 @@ router.post('/join/:shareableLink', isAuthenticated, joinGalleryByLink);
 // POST /api/v1/galleries/:galleryId/join
 router.post('/:galleryId/join', isAuthenticated, joinGalleryAsUser);
 
-// PUT /api/v1/galleries/:galleryId/invites/accept
-router.put('/:galleryId/invites/accept', isAuthenticated, acceptInvite);
-
 // DELETE /api/v1/galleries/:galleryId/leave
 router.delete('/:galleryId/leave', isAuthenticated, leaveGallery);
-
-// --- Admin invite route ---
-// POST /api/v1/galleries/:galleryId/invites
-router.post('/:galleryId/invites', isAuthenticated, inviteMemberAsAdmin);
 
 
 

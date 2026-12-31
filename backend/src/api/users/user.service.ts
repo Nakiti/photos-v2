@@ -1,21 +1,15 @@
 // src/api/users/user.service.ts
 import { PrismaClient } from '@prisma/client';
 import config from '../../../config/config.js';
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { PutObjectCommand } from '@aws-sdk/client-s3';
+import { buildMediaUrl, toMediaUrl } from '../../../libs/media.js';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 import { v4 as uuidv4 } from 'uuid';
+import { s3Client as s3 } from '../../../libs/s3.js';
 
 
 const prisma = new PrismaClient();
-
-const s3 = new S3Client({
-  credentials: {
-    accessKeyId: config.aws.accessKeyId,
-    secretAccessKey: config.aws.secretAccessKey,
-  },
-  region: config.aws.region,
-}); 
 
 /**
  * Fetch the current user's profile by id using a safe select (no password).
@@ -34,7 +28,8 @@ export async function getUserProfile(userId: string) {
       updatedAt: true,
     },
   });
-  return user;
+  if (!user) return null;
+  return { ...user, avatarUrl: toMediaUrl(user.avatarUrl) };
 }
 
 /**
@@ -56,7 +51,7 @@ export async function updateUserProfile(userId: string, data: Partial<{ name: st
       updatedAt: true,
     },
   });
-  return updated;
+  return { ...updated, avatarUrl: toMediaUrl(updated.avatarUrl) };
 }
 
 /**
@@ -69,10 +64,14 @@ export async function updateUserProfile(userId: string, data: Partial<{ name: st
 export async function registerDevice(userId: string, token: string, platform: 'ios' | 'android') {
   const device = await prisma.device.upsert({
     where: { token },
-    update: { userId },
+    update: { platform },
     create: { userId, token, platform },
   });
   return device;
+}
+
+export async function removeDevice(userId: string, token: string) {
+  await prisma.device.deleteMany({ where: { token, userId } });
 }
 
 
@@ -97,7 +96,7 @@ export const generateAvatarPresignedUrl = async (userId: string, contentType: st
   // --- End Updated URL ---
 
   // The final, permanent URL of the object after upload
-  const finalUrl = `https://${config.aws.s3Bucket}.s3.${config.aws.region}.amazonaws.com/${s3Key}`;
+  const finalUrl = buildMediaUrl(s3Key);
 
   return { presignedUrl, finalUrl };
 };
@@ -108,30 +107,24 @@ export const generateAvatarPresignedUrl = async (userId: string, contentType: st
  * @returns Array of users matching the search criteria
  */
 export async function searchUsers(filters: {
-  search?: string;
+  search: string;
   limit?: number;
   offset?: number;
 }) {
   const { search, limit = 20, offset = 0 } = filters;
 
-  // Build where clause - search across name and handle only
-  let where: any = {};
-  
-  if (search && search.trim()) {
-    where = {
-      OR: [
-        { name: { contains: search.trim() } },
-        { handle: { contains: search.trim() } }
-      ]
-    };
-  }
+  const term = search.trim();
+  const where = {
+    OR: [
+      { name: { contains: term } },
+      { handle: { contains: term } },
+    ],
+  };
 
-  // Execute the search query
   const users = await prisma.user.findMany({
     where,
     select: {
       id: true,
-      email: true,
       name: true,
       handle: true,
       avatarUrl: true,
@@ -149,8 +142,10 @@ export async function searchUsers(filters: {
   // Get total count for pagination
   const total = await prisma.user.count({ where });
 
+  const presignedUsers = users.map(u => ({ ...u, avatarUrl: toMediaUrl(u.avatarUrl) }));
+
   return {
-    users,
+    users: presignedUsers,
     pagination: {
       total,
       limit,

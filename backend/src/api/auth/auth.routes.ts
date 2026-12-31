@@ -1,21 +1,14 @@
 import { Router } from 'express';
-import { registerUser, loginUser } from './auth.controller.js'; // Import controller functions
+import { registerUser, loginUser, refreshToken, logoutUser, forgotPassword, resetPassword } from './auth.controller.js';
+import { authRateLimit } from '../../middleware/authRateLimit.middleware.js';
 
 const router = Router();
 
-/**
- * @route POST /api/v1/auth/register
- * @summary Register a new user account
- * @access Public
- */
-router.post('/register', registerUser); 
-
-/**
- * @route POST /api/v1/auth/login
- * @summary Authenticate user and return an access token
- * @access Public
- */
-router.post('/login', loginUser);
-
+router.post('/register', authRateLimit, registerUser);
+router.post('/login', authRateLimit, loginUser);
+router.post('/refresh', authRateLimit, refreshToken);
+router.post('/logout', logoutUser);
+router.post('/forgot-password', authRateLimit, forgotPassword);
+router.post('/reset-password', authRateLimit, resetPassword);
 
 export default router;

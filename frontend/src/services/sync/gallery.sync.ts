@@ -25,22 +25,44 @@ export const syncGalleries = async (database: Database, remoteGalleries: Gallery
       // Record exists, check if it needs an update
       // A more advanced sync would compare a `updated_at` timestamp
       const remoteLastPhotoAt = remoteGallery.lastPhotoAt ? new Date(remoteGallery.lastPhotoAt).getTime() : null;
-      if (local.name !== remoteGallery.name || local.iconUrl !== remoteGallery.iconUrl || local.joinRequiresApproval !== remoteGallery.joinRequiresApproval || local.requirePictureReview !== (remoteGallery.requirePictureReview ?? false) || local.addPermission !== remoteGallery.addPermission || local.deletePermission !== remoteGallery.deletePermission || local.lastPhotoAt !== remoteLastPhotoAt || local.photoCount !== (remoteGallery.photoCount ?? 0) || local.memberCount !== (remoteGallery.memberCount ?? 0)) {
+      const remoteStartDate = remoteGallery.startDate ? new Date(remoteGallery.startDate).getTime() : null;
+      const remoteEndDate = remoteGallery.endDate ? new Date(remoteGallery.endDate).getTime() : null;
+      const needsUpdate =
+        local.name !== remoteGallery.name ||
+        local.iconUrl !== remoteGallery.iconUrl ||
+        local.addPermission !== remoteGallery.addPermission ||
+        local.deletePermission !== remoteGallery.deletePermission ||
+        local.editPermission !== (remoteGallery as any).editPermission ||
+        local.defaultTagId !== remoteGallery.defaultTagId ||
+        local.communityId !== remoteGallery.communityId ||
+        local.communityName !== remoteGallery.communityName ||
+        local.lastPhotoAt !== remoteLastPhotoAt ||
+        local.photoCount !== (remoteGallery.photoCount ?? 0) ||
+        local.memberCount !== (remoteGallery.memberCount ?? 0) ||
+        local.startDate !== remoteStartDate ||
+        local.endDate !== remoteEndDate ||
+        local.location !== remoteGallery.location ||
+        local.shareableLink !== remoteGallery.shareableLink ||
+        local.lastUploadedByName !== (remoteGallery.lastUploadedByName ?? undefined);
+      if (needsUpdate) {
         operations.push(
           local.prepareUpdate(record => {
             record.name = remoteGallery.name;
             record.iconUrl = remoteGallery.iconUrl;
-            record.joinRequiresApproval = remoteGallery.joinRequiresApproval,
-            record.requirePictureReview = remoteGallery.requirePictureReview ?? false,
-            record.addPermission = remoteGallery.addPermission,
-            record.deletePermission = remoteGallery.deletePermission
-            record.defaultTagId = remoteGallery.defaultTagId
-            record.communityId = remoteGallery.communityId
-            record.communityName = remoteGallery.communityName
-            record.lastPhotoAt = remoteLastPhotoAt ?? undefined
-            record.photoCount = remoteGallery.photoCount ?? 0
-            record.memberCount = remoteGallery.memberCount ?? 0
-            // map other updatable fields
+            record.addPermission = remoteGallery.addPermission as 'ANYONE' | 'ADMIN';
+            record.deletePermission = remoteGallery.deletePermission as 'ADMINS_AUTHORS' | 'ADMIN';
+            record.editPermission = remoteGallery.editPermission as 'ANYONE' | 'ADMIN';
+            record.defaultTagId = remoteGallery.defaultTagId ?? null;
+            record.communityId = remoteGallery.communityId ?? undefined;
+            record.communityName = remoteGallery.communityName ?? undefined;
+            record.lastPhotoAt = remoteLastPhotoAt ?? undefined;
+            record.photoCount = remoteGallery.photoCount ?? 0;
+            record.memberCount = remoteGallery.memberCount ?? 0;
+            record.startDate = remoteStartDate ?? undefined;
+            record.endDate = remoteEndDate ?? undefined;
+            record.location = remoteGallery.location ?? undefined;
+            record.shareableLink = remoteGallery.shareableLink ?? undefined;
+            record.lastUploadedByName = remoteGallery.lastUploadedByName ?? undefined;
           })
         );
       }
@@ -48,21 +70,25 @@ export const syncGalleries = async (database: Database, remoteGalleries: Gallery
       // Record does not exist, prepare to create it
       operations.push(
         galleriesCollection.prepareCreate(record => {
-          record._raw.id = remoteGallery.id; // Use the server's ID
+          record._raw.id = remoteGallery.id;
           record.name = remoteGallery.name;
           record.type = remoteGallery.type;
           record.iconUrl = remoteGallery.iconUrl;
           record.ownerId = remoteGallery.ownerId;
-          record.joinRequiresApproval = remoteGallery.joinRequiresApproval,
-          record.requirePictureReview = remoteGallery.requirePictureReview ?? false,
-          record.addPermission = remoteGallery.addPermission,
-          record.deletePermission = remoteGallery.deletePermission
-          record.defaultTagId = remoteGallery.defaultTagId
-          record.communityId = remoteGallery.communityId
-          record.communityName = remoteGallery.communityName
-          record.lastPhotoAt = remoteGallery.lastPhotoAt ? new Date(remoteGallery.lastPhotoAt).getTime() : undefined
-          record.photoCount = remoteGallery.photoCount ?? 0
-          record.memberCount = remoteGallery.memberCount ?? 0
+          record.addPermission = remoteGallery.addPermission as 'ANYONE' | 'ADMIN';
+          record.deletePermission = remoteGallery.deletePermission as 'ADMINS_AUTHORS' | 'ADMIN';
+          record.editPermission = remoteGallery.editPermission as 'ANYONE' | 'ADMIN';
+          record.defaultTagId = remoteGallery.defaultTagId ?? null;
+          record.communityId = remoteGallery.communityId ?? undefined;
+          record.communityName = remoteGallery.communityName ?? undefined;
+          record.lastPhotoAt = remoteGallery.lastPhotoAt ? new Date(remoteGallery.lastPhotoAt).getTime() : undefined;
+          record.photoCount = remoteGallery.photoCount ?? 0;
+          record.memberCount = remoteGallery.memberCount ?? 0;
+          record.startDate = remoteGallery.startDate ? new Date(remoteGallery.startDate).getTime() : undefined;
+          record.endDate = remoteGallery.endDate ? new Date(remoteGallery.endDate).getTime() : undefined;
+          record.location = remoteGallery.location ?? undefined;
+          record.shareableLink = remoteGallery.shareableLink ?? undefined;
+          record.lastUploadedByName = (remoteGallery as any).lastUploadedByName ?? undefined;
         })
       );
     }
@@ -113,22 +139,26 @@ export const syncGalleryDetails = async (
     record.ownerId = remoteGallery.ownerId;
     record.iconUrl = remoteGallery.iconUrl;
     record.type = remoteGallery.type;
-    record.joinRequiresApproval = remoteGallery.joinRequiresApproval;
-    record.requirePictureReview = remoteGallery.requirePictureReview ?? false;
+    record.addPermission = remoteGallery.addPermission as 'ANYONE' | 'ADMIN';
+    record.deletePermission = remoteGallery.deletePermission as 'ADMINS_AUTHORS' | 'ADMIN';
+    record.editPermission = remoteGallery.editPermission as 'ANYONE' | 'ADMIN';
     record.startDate = remoteGallery.startDate
       ? new Date(remoteGallery.startDate).getTime()
-      : null;
+      : undefined;
     record.endDate = remoteGallery.endDate
       ? new Date(remoteGallery.endDate).getTime()
-      : null;
-    record.location = remoteGallery.location;
-    record.shareableLink = remoteGallery.shareableLink;
-    record.defaultTagId = remoteGallery.defaultTagId
-    record.communityId = remoteGallery.communityId
-    record.communityName = remoteGallery.communityName
+      : undefined;
+    record.location = remoteGallery.location ?? undefined;
+    record.shareableLink = remoteGallery.shareableLink ?? undefined;
+    record.defaultTagId = remoteGallery.defaultTagId ?? null;
+    record.communityId = remoteGallery.communityId ?? undefined;
+    record.communityName = remoteGallery.communityName ?? undefined;
     record.lastPhotoAt = remoteGallery.lastPhotoAt ? new Date(remoteGallery.lastPhotoAt).getTime() : undefined
     record.photoCount = remoteGallery.photoCount ?? 0
     record.memberCount = remoteGallery.memberCount ?? 0
+    if (remoteGallery.lastUploadedByName !== undefined) {
+      record.lastUploadedByName = remoteGallery.lastUploadedByName ?? undefined;
+    }
     // Rate limiting fields
     if ((remoteGallery as any).uploadLimitPerHour !== undefined) {
       record.uploadLimitPerHour = (remoteGallery as any).uploadLimitPerHour;
@@ -184,9 +214,8 @@ export const syncCommunityGalleries = async (
       // Compare more fields to catch all changes
       const needsUpdate = 
         local.name !== remoteGallery.name || 
-        local.iconUrl !== remoteGallery.iconUrl || 
-        local.joinRequiresApproval !== remoteGallery.joinRequiresApproval || 
-        local.addPermission !== remoteGallery.addPermission || 
+        local.iconUrl !== remoteGallery.iconUrl ||
+        local.addPermission !== remoteGallery.addPermission ||
         local.deletePermission !== remoteGallery.deletePermission ||
         local.type !== remoteGallery.type ||
         local.ownerId !== remoteGallery.ownerId ||
@@ -200,16 +229,16 @@ export const syncCommunityGalleries = async (
         // Check dates (convert remote to timestamp for comparison)
         local.startDate !== (remoteGallery.startDate ? new Date(remoteGallery.startDate).getTime() : null) ||
         local.endDate !== (remoteGallery.endDate ? new Date(remoteGallery.endDate).getTime() : null) ||
-        local.lastPhotoAt !== (remoteGallery.lastPhotoAt ? new Date(remoteGallery.lastPhotoAt).getTime() : null);
+        local.lastPhotoAt !== (remoteGallery.lastPhotoAt ? new Date(remoteGallery.lastPhotoAt).getTime() : null) ||
+        local.lastUploadedByName !== (remoteGallery.lastUploadedByName ?? undefined);
 
       if (needsUpdate) {
         operations.push(
           local.prepareUpdate(record => {
             record.name = remoteGallery.name;
             record.iconUrl = remoteGallery.iconUrl;
-            record.joinRequiresApproval = remoteGallery.joinRequiresApproval;
-            record.addPermission = remoteGallery.addPermission;
-            record.deletePermission = remoteGallery.deletePermission;
+            record.addPermission = remoteGallery.addPermission as 'ANYONE' | 'ADMIN';
+            record.deletePermission = remoteGallery.deletePermission as 'ADMINS_AUTHORS' | 'ADMIN';
             record.type = remoteGallery.type;
             record.ownerId = remoteGallery.ownerId;
             record.location = remoteGallery.location ?? undefined;
@@ -220,12 +249,13 @@ export const syncCommunityGalleries = async (
             record.endDate = remoteGallery.endDate
               ? new Date(remoteGallery.endDate).getTime()
               : undefined;
-            record.defaultTagId = remoteGallery.defaultTagId ?? undefined;
+            record.defaultTagId = remoteGallery.defaultTagId ?? null;
             record.communityId = remoteGallery.communityId ?? undefined;
             record.communityName = remoteGallery.communityName ?? undefined;
             record.lastPhotoAt = remoteGallery.lastPhotoAt ? new Date(remoteGallery.lastPhotoAt).getTime() : undefined;
             record.photoCount = remoteGallery.photoCount ?? 0;
             record.memberCount = remoteGallery.memberCount ?? 0;
+            record.lastUploadedByName = remoteGallery.lastUploadedByName ?? undefined;
             // Update timestamps
             if ('created_at' in (record as any)._raw && remoteGallery.createdAt) {
               (record as any)._raw.created_at = new Date(remoteGallery.createdAt).getTime();
@@ -245,9 +275,8 @@ export const syncCommunityGalleries = async (
           record.type = remoteGallery.type;
           record.iconUrl = remoteGallery.iconUrl;
           record.ownerId = remoteGallery.ownerId;
-          record.joinRequiresApproval = remoteGallery.joinRequiresApproval;
-          record.addPermission = remoteGallery.addPermission;
-          record.deletePermission = remoteGallery.deletePermission;
+          record.addPermission = remoteGallery.addPermission as 'ANYONE' | 'ADMIN';
+          record.deletePermission = remoteGallery.deletePermission as 'ADMINS_AUTHORS' | 'ADMIN';
           record.location = remoteGallery.location ?? undefined;
           record.shareableLink = remoteGallery.shareableLink ?? undefined;
           record.startDate = remoteGallery.startDate
@@ -256,12 +285,13 @@ export const syncCommunityGalleries = async (
           record.endDate = remoteGallery.endDate
             ? new Date(remoteGallery.endDate).getTime()
             : undefined;
-          record.defaultTagId = remoteGallery.defaultTagId ?? undefined;
+          record.defaultTagId = remoteGallery.defaultTagId ?? null;
           record.communityId = remoteGallery.communityId ?? undefined;
           record.communityName = remoteGallery.communityName ?? undefined;
           record.lastPhotoAt = remoteGallery.lastPhotoAt ? new Date(remoteGallery.lastPhotoAt).getTime() : undefined;
           record.photoCount = remoteGallery.photoCount ?? 0;
           record.memberCount = remoteGallery.memberCount ?? 0;
+          record.lastUploadedByName = remoteGallery.lastUploadedByName ?? undefined;
           // Set timestamps
           if (remoteGallery.createdAt) {
             (record as any)._raw.created_at = new Date(remoteGallery.createdAt).getTime();

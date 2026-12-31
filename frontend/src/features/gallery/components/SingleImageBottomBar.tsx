@@ -9,13 +9,8 @@ type Props = {
   activeTagName: string;
   onToggleDropdown: () => void;
   onLayout?: (e: LayoutChangeEvent) => void;
-  onPressDownload?: () => void;
-  onPressUpload?: () => void;
   onPressLike?: () => void;
   liked?: boolean;
-  showApprove?: boolean;
-  onPressApprove?: () => void;
-  isApproving?: boolean;
 };
 
 const SingleImageBottomBar = ({
@@ -24,13 +19,8 @@ const SingleImageBottomBar = ({
   activeTagName,
   onToggleDropdown,
   onLayout,
-  onPressDownload,
-  onPressUpload,
   onPressLike,
   liked = false,
-  showApprove = false,
-  onPressApprove,
-  isApproving = false,
 }: Props) => {
   return (
     <View
@@ -39,29 +29,8 @@ const SingleImageBottomBar = ({
       onLayout={onLayout}
     >
       <View style={styles.barRow}>
-        <View style={styles.sideGroup}>
-          {showApprove && (
-            <TouchableOpacity
-              onPress={onPressApprove}
-              style={[styles.circleBtn, styles.approveBtn]}
-              activeOpacity={0.8}
-              disabled={isApproving}
-            >
-              <Ionicons 
-                name={isApproving ? "hourglass-outline" : "checkmark-circle-outline"} 
-                size={20} 
-                color="#22c55e" 
-              />
-            </TouchableOpacity>
-          )}
-          <TouchableOpacity
-            onPress={onPressDownload}
-            style={styles.circleBtn}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="download-outline" size={20} color="#111" />
-          </TouchableOpacity>
-        </View>
+        {/* Empty left slot keeps the centre toggle balanced against the like button */}
+        <View style={styles.sideGroup} />
 
         <View style={styles.bottomBarCenter}>
           <TouchableOpacity
@@ -79,13 +48,6 @@ const SingleImageBottomBar = ({
         </View>
 
         <View style={[styles.sideGroup, { justifyContent: "flex-end" }]}>
-          <TouchableOpacity
-            onPress={onPressUpload}
-            style={styles.circleBtn}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="cloud-upload-outline" size={20} color="#111" />
-          </TouchableOpacity>
           <TouchableOpacity
             onPress={onPressLike}
             style={styles.circleBtn}
@@ -120,7 +82,7 @@ const styles = StyleSheet.create({
   barRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 12,
+    paddingHorizontal: 20,
   },
   sideGroup: {
     width: 120,
@@ -153,9 +115,6 @@ const styles = StyleSheet.create({
     backgroundColor: "#f4f4f5",
     alignItems: "center",
     justifyContent: "center",
-  },
-  approveBtn: {
-    backgroundColor: "#dcfce7",
   },
 });
 
