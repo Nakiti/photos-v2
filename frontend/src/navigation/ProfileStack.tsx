@@ -4,6 +4,7 @@ import EditProfileScreen from "../features/profile/screens/EditProfileScreen";
 import DefaultHeader from "../components/DefaultHeader";
 import DataSyncSettingsScreen from "../features/profile/screens/ProfileSettings/DataSyncSettingsScreen";
 import NotificationSettingsScreen from "../features/profile/screens/ProfileSettings/NotificationSettingsScreen";
+import DeleteAccountScreen from "../features/profile/screens/DeleteAccountScreen";
 import HelpCenterScreen from "../features/profile/screens/HelpCenterScreen";
 
 const Stack = createNativeStackNavigator();
@@ -44,6 +45,13 @@ const ProfileStack = () => {
                 component={HelpCenterScreen}
                 options={{
                     header: () => <DefaultHeader title="Help Center" />
+                }}
+            />
+            <Stack.Screen
+                name="DeleteAccount"
+                component={DeleteAccountScreen}
+                options={{
+                    header: () => <DefaultHeader title="Delete Account" />
                 }}
             />
         </Stack.Navigator>

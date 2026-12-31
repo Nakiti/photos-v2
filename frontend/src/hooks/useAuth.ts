@@ -5,7 +5,7 @@ import apiClient from '../services/apiClient';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { syncCurrentUser } from '../services/sync/user.sync';
 import { useDatabase } from '@nozbe/watermelondb/react';
-import { getMyProfile, addDeviceToken, removeDeviceToken } from '../services/api/userService';
+import { getMyProfile, addDeviceToken, deleteMyAccount, removeDeviceToken } from '../services/api/userService';
 import User from '../db/models/User';
 import { AxiosError } from 'axios';
 import { socket } from '../services/socketClient';
@@ -104,6 +104,21 @@ export const useAuth = () => {
       },
     });
   
+    // Signs out on this device: ends the session and erases all local data.
+    const endLocalSession = async () => {
+      // Also cancels a reconnect in progress, so don't check `connected` first
+      socket.disconnect();
+      delete apiClient.defaults.headers.common['Authorization'];
+      storeLogout();
+
+      await Promise.all([
+        Keychain.resetGenericPassword(),
+        Keychain.resetGenericPassword({ service: 'focal_user_id' }),
+        Keychain.resetGenericPassword({ service: 'focal_refresh_token' }),
+      ]).catch(() => {});
+      await wipeLocalData(database, queryClient);
+    };
+
     const logout = async () => {
       try {
         // Revoke refresh token on the server so it can't be used to obtain new access tokens
@@ -125,19 +140,21 @@ export const useAuth = () => {
           // Best-effort
         }
 
-        // Also cancels a reconnect in progress, so don't check `connected` first
-        socket.disconnect();
-        delete apiClient.defaults.headers.common['Authorization'];
-        storeLogout();
-
-        await Promise.all([
-          Keychain.resetGenericPassword(),
-          Keychain.resetGenericPassword({ service: 'focal_user_id' }),
-          Keychain.resetGenericPassword({ service: 'focal_refresh_token' }),
-        ]).catch(() => {});
-        await wipeLocalData(database, queryClient);
+        await endLocalSession();
       } catch (error) {
         console.error('Logout failed:', error);
+      }
+    };
+
+    // Throws if the server didn't delete the account; the user then stays signed in.
+    const deleteAccount = async (password: string) => {
+      await deleteMyAccount(password);
+      // The server has already revoked the tokens and forgotten this device.
+      try {
+        await endLocalSession();
+        await messaging().deleteToken();
+      } catch (error) {
+        console.error('Sign-out after account deletion failed:', error);
       }
     };
   
@@ -262,6 +279,7 @@ export const useAuth = () => {
       login, // The async function to call
       isLoggingIn, // The loading state for the login button
       logout,
+      deleteAccount,
       checkAuthStatus,
     };
   };
