@@ -13,6 +13,7 @@ export function createFakeRedis() {
 
   const commands = {
     get: (key: string) => (data.get(key) as string | undefined) ?? null,
+    getdel: (key: string) => { const value = commands.get(key); commands.del(key); return value; },
     setex: (key: string, ttl: number, value: string) => { data.set(key, value); ttls.set(key, ttl); return 'OK'; },
     del: (key: string) => { ttls.delete(key); return data.delete(key) ? 1 : 0; },
     expire: (key: string, ttl: number) => { ttls.set(key, ttl); return 1; },

@@ -17,6 +17,8 @@ vi.mock('@prisma/client', () => {
 vi.mock('../../libs/redis.js', () => ({
   redis: {
     get: vi.fn(),
+    getdel: vi.fn(),
+    srem: vi.fn(),
     set: vi.fn(),
     setex: vi.fn(),
     del: vi.fn(),
@@ -104,6 +106,16 @@ describe('loginUser', () => {
     expect(result).toBeNull();
   });
 
+  it('does the same password hashing work when the email is not registered', async () => {
+    const bcrypt = (await import('bcryptjs')).default;
+    const compare = vi.spyOn(bcrypt, 'compare');
+    mockDb.user.findUnique.mockResolvedValue(null);
+    await loginUser('notfound@example.com', 'password');
+    expect(compare).toHaveBeenCalledOnce();
+    expect(bcrypt.getRounds(compare.mock.calls[0]![1])).toBe(10);
+    compare.mockRestore();
+  });
+
   it('returns null when password does not match', async () => {
     // bcrypt hash of 'correctpassword'
     const bcrypt = await import('bcryptjs');
@@ -130,14 +142,14 @@ describe('loginUser', () => {
 
 describe('verifyAndRotateRefreshToken', () => {
   it('returns null when token is not in redis', async () => {
-    mockRedis.get.mockResolvedValue(null);
+    mockRedis.getdel.mockResolvedValue(null);
 
     const result = await verifyAndRotateRefreshToken('nonexistent-token');
     expect(result).toBeNull();
   });
 
   it('returns userId and newRefreshToken when token is valid', async () => {
-    mockRedis.get.mockResolvedValue('user-uuid-1');
+    mockRedis.getdel.mockResolvedValue('user-uuid-1');
 
     const result = await verifyAndRotateRefreshToken('valid-raw-token');
 
@@ -147,15 +159,14 @@ describe('verifyAndRotateRefreshToken', () => {
     expect(result!.newRefreshToken.length).toBeGreaterThan(0);
   });
 
-  it('deletes the old token and issues a new one', async () => {
-    mockRedis.get.mockResolvedValue('user-uuid-1');
-    const pipeline = mockRedis.pipeline();
+  it('consumes the old token and drops it from the user\'s set', async () => {
+    mockRedis.getdel.mockResolvedValue('user-uuid-1');
 
     await verifyAndRotateRefreshToken('valid-raw-token');
 
-    // The pipeline should have been called to delete the old token
-    expect(pipeline.del).toHaveBeenCalled();
-    expect(pipeline.exec).toHaveBeenCalled();
+    const key = mockRedis.getdel.mock.calls[0][0];
+    expect(key).toMatch(/^rt:/);
+    expect(mockRedis.srem).toHaveBeenCalledWith('user:rts:user-uuid-1', key.slice(3));
   });
 });
 

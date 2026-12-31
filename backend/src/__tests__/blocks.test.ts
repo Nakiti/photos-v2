@@ -14,6 +14,7 @@ const h = vi.hoisted(() => {
     device: { findMany: vi.fn() },
   };
   db.$transaction = vi.fn((fn: any) => fn(db));
+  db.$queryRaw = vi.fn();
   return { db, record: vi.fn(), push: vi.fn(), getGalleryDetails: vi.fn() };
 });
 

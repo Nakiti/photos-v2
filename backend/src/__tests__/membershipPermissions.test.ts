@@ -13,6 +13,7 @@ vi.mock('@prisma/client', () => {
     userBlock: { count: vi.fn(async () => 0), findMany: vi.fn(async () => []) },
     gallery: model(), membership: model(), community: model(), communityMembership: model(),
     $transaction: vi.fn((fn: any) => fn(instance)),
+    $queryRaw: vi.fn(),
   };
   return { PrismaClient: vi.fn(() => instance) };
 });
