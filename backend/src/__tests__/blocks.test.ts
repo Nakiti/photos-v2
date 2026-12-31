@@ -9,7 +9,8 @@ const h = vi.hoisted(() => {
     community: { findUnique: vi.fn(), update: vi.fn() },
     communityMembership: { findUnique: vi.fn(), findMany: vi.fn(), upsert: vi.fn() },
     photo: { findFirst: vi.fn() },
-    photoLike: { upsert: vi.fn(), count: vi.fn() },
+    photoLike: { createMany: vi.fn(), count: vi.fn() },
+    notification: { findFirst: vi.fn() },
     device: { findMany: vi.fn() },
   };
   db.$transaction = vi.fn((fn: any) => fn(db));
@@ -21,9 +22,9 @@ vi.mock('../../libs/redis.js', () => ({ redis: { set: vi.fn().mockResolvedValue(
 vi.mock('../../libs/queue.js', () => ({ photoQueue: { add: vi.fn() } }));
 vi.mock('../../libs/s3.js', () => ({ s3Client: {} }));
 vi.mock('../../libs/rateLimiter.js', () => ({ checkAndRecordUpload: vi.fn() }));
-vi.mock('../../libs/socket.manager.js', () => ({ broadcastNewPhoto: vi.fn(), broadcastPhotoDeleted: vi.fn() }));
+vi.mock('../../libs/socket.manager.js', () => ({ broadcastNewPhoto: vi.fn(), broadcastPhotoDeleted: vi.fn(), removeUserFromGalleryRoom: vi.fn() }));
 vi.mock('../api/galleries/galleries.service.js', () => ({ getGalleryDetails: h.getGalleryDetails }));
-vi.mock('../api/groups/groups.service.js', () => ({}));
+vi.mock('../api/groups/groups.service.js', () => ({ getGroupDetails: async () => ({ id: 'c' }) }));
 vi.mock('../api/notifications/notifications.service.js', () => ({
   createNotificationRecord: h.record,
   sendPushNotifications: h.push,
@@ -110,6 +111,7 @@ describe('effects of a block', () => {
 
   it('a blocked person cannot add the blocker to a gallery or group', async () => {
     h.db.community.findUnique.mockResolvedValue({ ownerId: ME });
+    h.db.gallery.findUnique.mockResolvedValue({ ownerId: ME });
     h.db.userBlock.count.mockImplementation(async ({ where }: any) =>
       where.blockerId === THEM && where.blockedId === ME ? 1 : 0);
 
@@ -133,6 +135,7 @@ describe('effects of a block', () => {
   it.each([[1, 0], [0, 1]])('a like with %i block(s) between the two sends %i notification(s)', async (blocks, sent) => {
     h.db.membership.findFirst.mockResolvedValue({ id: 'm' });
     h.db.photo.findFirst.mockResolvedValue({ id: 'p', uploaderId: THEM, thumbnailUrl: null });
+    h.db.photoLike.createMany.mockResolvedValue({ count: 1 });
     h.db.photoLike.count.mockResolvedValue(1);
     h.db.device.findMany.mockResolvedValue([{ token: 't' }]);
     h.push.mockResolvedValue([]);

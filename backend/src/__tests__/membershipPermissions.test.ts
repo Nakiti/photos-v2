@@ -10,6 +10,7 @@ vi.mock('@prisma/client', () => {
     create: vi.fn(), createMany: vi.fn(), update: vi.fn(), delete: vi.fn(),
   });
   const instance: any = {
+    userBlock: { count: vi.fn(async () => 0), findMany: vi.fn(async () => []) },
     gallery: model(), membership: model(), community: model(), communityMembership: model(),
     $transaction: vi.fn((fn: any) => fn(instance)),
   };

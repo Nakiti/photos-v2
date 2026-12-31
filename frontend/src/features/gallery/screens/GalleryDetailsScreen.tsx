@@ -12,7 +12,7 @@ import {
   Alert,
 } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
-import { useDeleteGallery, useGallery, useLocalGallery } from '../../../hooks/useGalleryData';
+import { useDeleteGallery, useGallery } from '../../../hooks/useGalleryData';
 import { useLeaveGallery, useMyMembership, useUpdateMyMembership } from '../../../hooks/useMembershipData';
 import { useAuth } from '../../../hooks/useAuth';
 import Ionicons from 'react-native-vector-icons/Ionicons';
