@@ -31,9 +31,11 @@ export async function applyTagToPhoto(
 
   try {
     await prisma.$transaction([
-      prisma.photoTag.create({ data: { photoId, tagId } }),
-      // Tags live in another table, so bump the photo for the sync cursor.
+      // Tags live in another table, so bump the photo for the sync cursor. Must run
+      // first: tagging takes a shared lock on the photo row, so updating the photo
+      // afterwards deadlocks with other tags being added to it.
       prisma.photo.update({ where: { id: photoId }, data: { updatedAt: new Date() } }),
+      prisma.photoTag.create({ data: { photoId, tagId } }),
     ]);
     
     // Broadcast tag addition to gallery room
@@ -68,8 +70,9 @@ export async function removeTagFromPhoto(
 
   try {
     await prisma.$transaction([
-      prisma.photoTag.delete({ where: { photoId_tagId: { photoId, tagId } } }),
+      // Same order as applyTagToPhoto, so the two can't deadlock.
       prisma.photo.update({ where: { id: photoId }, data: { updatedAt: new Date() } }),
+      prisma.photoTag.delete({ where: { photoId_tagId: { photoId, tagId } } }),
     ]);
     
     // Broadcast tag removal to gallery room

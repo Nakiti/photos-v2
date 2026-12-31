@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
     photoTag: { createMany: vi.fn() },
     user: { findUnique: vi.fn() },
     $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
   } as any,
   store: new Map<string, string>(),
   redisSet: vi.fn(),
@@ -224,6 +225,25 @@ describe('failed transactions', () => {
     expect((await confirm(2, 'c1')).id).toBe('p1');
     expect(deletedKeys()).toEqual([full(2), thumb(2)]);
     expect(m.broadcast).not.toHaveBeenCalled();
+  });
+});
+
+describe('concurrent confirms', () => {
+  it('locks the gallery before inserting the photo', async () => {
+    await confirm();
+    const at = (fn: any) => fn.mock.invocationCallOrder[0];
+    expect(m.db.$queryRaw.mock.calls[0][0].join('?')).toMatch(/FROM Gallery WHERE id = \? FOR UPDATE/);
+    expect(at(m.db.$queryRaw)).toBeLessThan(at(m.db.photo.create));
+    expect(at(m.db.photo.create)).toBeLessThan(at(m.db.gallery.update));
+  });
+
+  it('retries a deadlock without counting the upload twice or deleting its files', async () => {
+    m.db.$transaction.mockRejectedValueOnce(Object.assign(new Error('deadlock'), { code: 'P2034' }));
+    await confirm();
+    expect(m.db.$transaction).toHaveBeenCalledTimes(2);
+    expect(m.record).toHaveBeenCalledOnce();
+    expect(m.broadcast).toHaveBeenCalledOnce();
+    expect(deletedKeys()).toEqual([]);
   });
 });
 

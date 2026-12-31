@@ -10,6 +10,7 @@ import { buildMediaUrl } from '../../../../libs/media.js';
 import { smartThrottleNewPhoto, createNotificationRecord, sendPushNotifications } from '../../notifications/notifications.service.js';
 import { checkAndRecordUpload } from '../../../../libs/rateLimiter.js';
 import { redis } from '../../../../libs/redis.js';
+import { withGalleryLock } from '../../../../libs/galleryLock.js';
 import { createLogger } from '../../../../libs/logger.js';
 import { MAX_FILE_SIZE_BYTES } from './photos.validation.js';
 import { isBlockedBetween } from '../../users/blocks/blocks.service.js';
@@ -459,7 +460,7 @@ export async function confirmUploadedPhoto(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let created: any;
   try {
-    created = await prisma.$transaction(async (tx) => {
+    created = await withGalleryLock(prisma, galleryId, async (tx) => {
       const photo = await tx.photo.create({
         data: {
           galleryId,
@@ -575,7 +576,7 @@ export async function deletePhoto(requesterId: string, galleryId: string, photoI
     if (membership?.role !== 'ADMIN') return false;
   }
 
-  const deleted = await prisma.$transaction(async (tx) => {
+  const deleted = await withGalleryLock(prisma, galleryId, async (tx) => {
     const { count } = await tx.photo.updateMany({
       where: { id: photoId, deletedAt: null },
       data: { deletedAt: new Date() },
@@ -583,9 +584,14 @@ export async function deletePhoto(requesterId: string, galleryId: string, photoI
     if (count === 0) return false;
     await tx.photoLike.deleteMany({ where: { photoId } });
     await tx.photoTag.deleteMany({ where: { photoId } });
+    const newest = await tx.photo.findFirst({
+      where: { galleryId, deletedAt: null },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true },
+    });
     await tx.gallery.update({
       where: { id: galleryId },
-      data: { photoCount: { decrement: 1 } },
+      data: { photoCount: { decrement: 1 }, lastPhotoAt: newest?.createdAt ?? null },
     });
     return true;
   });

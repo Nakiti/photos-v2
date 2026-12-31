@@ -228,3 +228,16 @@ describe('login response', () => {
     expect(res.body.user).not.toHaveProperty('password');
   });
 });
+
+describe('refresh token rotation', () => {
+  it('lets only one of several parallel requests use a token', async () => {
+    db.findUnique.mockImplementation(async ({ where }: any) =>
+      users.find((u) => u.id === where.id || u.email === where.email) ?? null);
+    const login = await post('/login', { email: 'bob@example.com', password: 'OldPassw0rd' }).expect(200);
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => post('/refresh', { refreshToken: login.body.refreshToken })));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 401, 401, 401, 401]);
+    const winner = results.find((r) => r.status === 200)!;
+    await post('/refresh', { refreshToken: winner.body.refreshToken }).expect(200);
+  });
+});

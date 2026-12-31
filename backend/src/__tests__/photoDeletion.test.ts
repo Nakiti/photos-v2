@@ -2,12 +2,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const h = vi.hoisted(() => ({
   db: {
-    photo: { findUnique: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
+    photo: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
     photoLike: { deleteMany: vi.fn() },
     photoTag: { deleteMany: vi.fn() },
     gallery: { update: vi.fn() },
     membership: { findUnique: vi.fn() },
     $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
   } as any,
   add: vi.fn(),
   send: vi.fn(),
@@ -52,6 +53,26 @@ describe('deletePhoto permissions', () => {
     h.db.membership.findUnique.mockResolvedValue({ role });
     expect(await deletePhoto(user, 'g1', 'p1')).toBe(allowed);
     expect(h.add).toHaveBeenCalledTimes(allowed ? 1 : 0);
+  });
+});
+
+describe('gallery totals', () => {
+  it.each([
+    ['the newest remaining photo', { createdAt: new Date(5000) }, new Date(5000)],
+    ['null when no photos remain', null, null],
+  ])('sets lastPhotoAt to %s', async (_name, newest, lastPhotoAt) => {
+    h.db.photo.findUnique.mockResolvedValue(photo('ADMINS_AUTHORS'));
+    h.db.photo.findFirst.mockResolvedValue(newest);
+    await deletePhoto('author', 'g1', 'p1');
+    expect(h.db.photo.findFirst.mock.calls[0]![0]).toMatchObject({
+      where: { galleryId: 'g1', deletedAt: null }, orderBy: { createdAt: 'desc' },
+    });
+    expect(h.db.gallery.update).toHaveBeenCalledWith({
+      where: { id: 'g1' }, data: { photoCount: { decrement: 1 }, lastPhotoAt },
+    });
+    const at = (fn: any) => fn.mock.invocationCallOrder[0];
+    expect(at(h.db.$queryRaw)).toBeLessThan(at(h.db.photo.updateMany));
+    expect(at(h.db.photo.updateMany)).toBeLessThan(at(h.db.photo.findFirst));
   });
 });
 

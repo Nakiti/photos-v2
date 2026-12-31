@@ -39,6 +39,7 @@ vi.mock('@prisma/client', () => {
       findUnique: vi.fn(),
     },
     $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
     $connect: vi.fn(),
     $disconnect: vi.fn(),
   };
