@@ -227,10 +227,10 @@ export const useMyMembership = (galleryId: string | null) => {
     queryFn: async () => {
       const apiMembership = await getMyMembership(galleryId as string);
       const col = database.collections.get<Membership>('memberships');
-      const existing = await col
-        .query(Q.where('gallery_id', galleryId), Q.where('user_id', apiMembership.userId))
-        .fetch();
       await database.write(async () => {
+        const existing = await col
+          .query(Q.where('gallery_id', galleryId), Q.where('user_id', apiMembership.userId))
+          .fetch();
         if (existing.length > 0) {
           await database.batch(
             existing[0].prepareUpdate(record => {

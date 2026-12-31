@@ -90,6 +90,7 @@ export const useAddGroupMember = () => {
       addGroupMember(groupId, userId),
     onSuccess: (data, { groupId }) => {
       queryClient.invalidateQueries({ queryKey: ['group-members', groupId] });
+      queryClient.invalidateQueries({ queryKey: ['group', groupId] }); // member count
     },
   });
 };
@@ -116,6 +117,7 @@ export const useRemoveGroupMember = () => {
     },
     onSuccess: (data, { groupId }) => {
       queryClient.invalidateQueries({ queryKey: ['group-members', groupId] });
+      queryClient.invalidateQueries({ queryKey: ['group', groupId] }); // member count
     },
     onError: (err, { groupId }) => {
       queryClient.invalidateQueries({ queryKey: ['group-members', groupId] });

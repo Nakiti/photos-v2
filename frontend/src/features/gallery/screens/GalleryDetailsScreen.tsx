@@ -168,6 +168,26 @@ const GalleryDetailsScreen = () => {
                 </View>
               </View>
 
+              {/* Permissions: only the owner can change them */}
+              <View style={styles.section}>
+                <Text style={styles.sectionLabel}>Permissions</Text>
+                <View style={styles.card}>
+                  <ListRow
+                    icon="person-add-outline"
+                    label="Who can add members?"
+                    value={gallery.addPermission === 'ANYONE' ? 'Anyone' : 'Admins'}
+                    onPress={isOwner ? () => (navigation as any).navigate('EditAddMembersPermission', { galleryId }) : undefined}
+                  />
+                  <ListRow
+                    icon="images-outline"
+                    label="Who can delete photos?"
+                    value={gallery.deletePermission === 'ADMINS_AUTHORS' ? 'Admins & Authors' : 'Admins'}
+                    onPress={isOwner ? () => (navigation as any).navigate('EditDeletePermission', { galleryId }) : undefined}
+                    isLast
+                  />
+                </View>
+              </View>
+
               {/* Admin / Actions */}
               <View style={styles.section}>
                 <Text style={styles.sectionLabel}>{isOwner ? 'Admin' : 'Actions'}</Text>

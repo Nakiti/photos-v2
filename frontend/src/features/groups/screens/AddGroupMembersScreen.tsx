@@ -22,7 +22,7 @@ const AddGroupMembersScreen = () => {
   const [showSearchResults, setShowSearchResults] = useState(false);
 
   const { members } = useGroupMembers(groupId);
-  const { mutate: addMember, isPending: isInviting } = useAddGroupMember();
+  const { mutateAsync: addMember, isPending: isInviting, variables: inviting } = useAddGroupMember();
   const { mutate: removeMember, isPending: isRemoving } = useRemoveGroupMember();
 
   // Search users hook (manual trigger)
@@ -44,32 +44,34 @@ const AddGroupMembersScreen = () => {
     [members]
   );
 
+  // The server refuses shorter searches
+  const canSearch = value.trim().length >= 2;
+
   const handleSearch = useCallback(async () => {
     if (!value.trim()) {
       setShowSearchResults(false);
       return;
     }
-    await search({
-      search: value.trim(),
-      limit: 20,
-    });
+    if (!canSearch) return;
     setShowSearchResults(true);
-  }, [value, search]);
+    try {
+      await search({
+        search: value.trim(),
+        limit: 20,
+      });
+    } catch (err: any) {
+      setShowSearchResults(false);
+      Alert.alert('Error', err?.response?.data?.message ?? 'Could not search for users. Please try again.');
+    }
+  }, [value, canSearch, search]);
 
   const handleInvite = useCallback(
-    (user: any) => {
-      const userId = user.id;
-      addMember(
-        { groupId, userId },
-        {
-          onSuccess: () => {
-            // No-op; queries invalidate in hook
-          },
-          onError: () => {
-            Alert.alert('Error', 'Failed to add member.');
-          },
-        }
-      );
+    async (userId: string) => {
+      try {
+        await addMember({ groupId, userId });
+      } catch (err: any) {
+        Alert.alert('Error', err?.response?.data?.message ?? 'Failed to add member.');
+      }
     },
     [addMember, groupId]
   );
@@ -78,7 +80,7 @@ const AddGroupMembersScreen = () => {
 
   return (
     <View style={styles.container}>
-      <ScrollView>
+      <ScrollView keyboardShouldPersistTaps="handled">
         {/* Search Bar */}
         <View style={styles.searchContainer}>
           <Ionicons name="search-outline" size={16} color="#999" style={{ marginRight: 8 }} />
@@ -107,12 +109,12 @@ const AddGroupMembersScreen = () => {
           <TouchableOpacity
             style={styles.searchButton}
             onPress={handleSearch}
-            disabled={isSearching || !value.trim()}
+            disabled={isSearching || !canSearch}
           >
             {isSearching ? (
               <ActivityIndicator size="small" color="gray" />
             ) : (
-              <Ionicons name="arrow-forward" size={16} color={value.trim() ? '#333' : '#ccc'} />
+              <Ionicons name="arrow-forward" size={16} color={canSearch ? '#333' : '#ccc'} />
             )}
           </TouchableOpacity>
         </View>
@@ -140,8 +142,8 @@ const AddGroupMembersScreen = () => {
                     key={user.id}
                     user={user as any}
                     status={status}
-                    onInvite={() => handleInvite(user)}
-                    isInviting={isInviting}
+                    onInvite={() => handleInvite(user.id)}
+                    isInviting={isInviting && inviting?.userId === user.id}
                   />
                 );
               })

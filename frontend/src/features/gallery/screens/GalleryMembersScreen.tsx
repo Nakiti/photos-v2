@@ -8,17 +8,16 @@ import {
   ActivityIndicator,
   Text,
   TouchableOpacity,
-  ActionSheetIOS,
   Alert,
-  Platform,
 } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { useRoute } from '@react-navigation/native';
-import { useMemberships, useMyMembership, useDenyOrRemoveMember } from '../../../hooks/useMembershipData';
+import { useNavigation, useRoute } from '@react-navigation/native';
+import { useMemberships, useMyMembership, useDenyOrRemoveMember, usePromoteMember } from '../../../hooks/useMembershipData';
 import { useGallery } from '../../../hooks/useGalleryData';
 import { useAuth } from '../../../hooks/useAuth';
 import MemberItem from '../components/MemberItem';
 import UserInfoCard from '../../../components/UserInfoCard';
+import { confirmAction, showActionMenu, type MenuAction } from '../../../components/actionMenu';
 
 type DisplayUser = {
   id: string;
@@ -30,7 +29,11 @@ type DisplayUser = {
   groups?: string[];
 };
 
+const showError = (fallback: string) => (err: any) =>
+  Alert.alert('Error', err?.response?.data?.message ?? fallback);
+
 const GalleryMembersScreen = () => {
+  const navigation = useNavigation<any>();
   const route = useRoute();
   const { galleryId } = route.params as { galleryId: string };
 
@@ -42,12 +45,14 @@ const GalleryMembersScreen = () => {
   const { gallery } = useGallery(galleryId);
   const { user: currentUser } = useAuth();
   const { mutate: removeMember } = useDenyOrRemoveMember();
+  const { mutate: promoteMember } = usePromoteMember();
 
   const isAdminOrOwner = useMemo(() => {
     if (!currentUser || !gallery) return false;
     if (gallery.ownerId === currentUser.id) return true;
     return myMembership?.role === 'ADMIN';
   }, [currentUser, gallery, myMembership]);
+  const canAddMembers = isAdminOrOwner || gallery?.addPermission === 'ANYONE';
 
   const displayMembers = useMemo(() =>
     acceptedMembers.map(m => ({
@@ -77,39 +82,32 @@ const GalleryMembersScreen = () => {
     // Can't remove yourself (use "Leave gallery") or the owner
     if (isSelf || isOwner) return;
 
-    const memberName = member.name;
-
-    if (Platform.OS === 'ios') {
-      ActionSheetIOS.showActionSheetWithOptions(
-        {
-          options: ['Cancel', 'Remove from gallery'],
-          destructiveButtonIndex: 1,
-          cancelButtonIndex: 0,
-          title: memberName,
-        },
-        (buttonIndex) => {
-          if (buttonIndex === 1) {
-            removeMember({ galleryId, userId: member.id });
-          }
-        }
-      );
-    } else {
-      Alert.alert(
-        'Remove Member',
-        `Remove ${memberName} from this gallery?`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Remove',
-            style: 'destructive',
-            onPress: () => removeMember({ galleryId, userId: member.id }),
-          },
-        ]
-      );
+    const target = { galleryId, userId: member.id };
+    const actions: MenuAction[] = [
+      {
+        text: 'Remove from gallery',
+        destructive: true,
+        onPress: () => confirmAction('Remove Member', `Remove ${member.name} from this gallery?`, {
+          text: 'Remove',
+          destructive: true,
+          onPress: () => removeMember(target, { onError: showError('Failed to remove member.') }),
+        }),
+      },
+    ];
+    if (member.role !== 'ADMIN') {
+      actions.unshift({
+        text: 'Make admin',
+        onPress: () => confirmAction('Make Admin', `${member.name} will be able to add, remove and promote members.`, {
+          text: 'Make Admin',
+          onPress: () => promoteMember(target, { onError: showError('Failed to make this member an admin.') }),
+        }),
+      });
     }
+    showActionMenu(member.name, actions);
   };
 
-  const ListHeader = () => (
+  // An element, not a component: a new component type on each render would drop the keyboard.
+  const listHeader = (
     <View style={styles.searchWrap}>
       <View style={styles.searchBar}>
         <Ionicons name="search" size={16} color="#BBBBBB" style={{ marginRight: 8 }} />
@@ -127,6 +125,16 @@ const GalleryMembersScreen = () => {
           </TouchableOpacity>
         )}
       </View>
+      {canAddMembers && (
+        <TouchableOpacity
+          style={styles.addButton}
+          onPress={() => navigation.navigate('AddGalleryMembers', { galleryId })}
+          activeOpacity={0.7}
+        >
+          <Ionicons name="person-add-outline" size={16} color="#FFFFFF" />
+          <Text style={styles.addButtonText}>Add members</Text>
+        </TouchableOpacity>
+      )}
     </View>
   );
 
@@ -148,7 +156,7 @@ const GalleryMembersScreen = () => {
               return (
                 <MemberItem
                   name={item.name}
-                  role={item.role}
+                  role={isOwner ? 'Owner' : item.role}
                   handle={item.handle}
                   avatarUri={item.avatarUri}
                   onPressLeft={() => setSelectedMember(item)}
@@ -156,7 +164,7 @@ const GalleryMembersScreen = () => {
                 />
               );
             }}
-            ListHeaderComponent={ListHeader}
+            ListHeaderComponent={listHeader}
             contentContainerStyle={styles.listContent}
             keyboardShouldPersistTaps="handled"
             ListEmptyComponent={
@@ -215,6 +223,21 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#111111',
     padding: 0,
+  },
+  addButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 40,
+    marginTop: 12,
+    borderRadius: 11,
+    backgroundColor: '#111111',
+  },
+  addButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
 
   // List

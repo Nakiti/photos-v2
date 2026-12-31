@@ -12,7 +12,7 @@ export async function addMember(req: Request, res: Response) {
 		const parsed = addMemberSchema.parse({ body: req.body });
 		const { userId } = parsed.body as AddMemberDto;
 		const access = await membersService.canAddMembers(requesterId, groupId);
-		if (!access) return res.status(403).json({ message: 'Forbidden' });
+		if (!access) return res.status(403).json({ message: 'You do not have permission to add members to this group.' });
 		const membership = await membersService.addMember(groupId, userId);
 		return res.status(201).json(membership);
 	} catch (error) {
