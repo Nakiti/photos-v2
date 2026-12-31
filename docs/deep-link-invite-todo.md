@@ -24,13 +24,13 @@ Feature: users share `https://focal.app/gallery/join/<id>` or `https://focal.app
 
 ### iOS Universal Links (HTTPS links open app, not Safari)
 
-- [ ] Add `.entitlements` file to the Xcode project with `com.apple.developer.associated-domains` → `applinks:focal.app`
-- [ ] Enable Associated Domains capability in the Xcode target
+- [x] Add `.entitlements` file to the Xcode project with `com.apple.developer.associated-domains` → `applinks:focal.app`
+- [ ] Enable the Associated Domains capability for the App ID in the Apple Developer portal
 - [ ] Serve `/.well-known/apple-app-site-association` (AASA) from the backend with the correct app ID and path patterns:
   ```json
   {
     "applinks": {
-      "details": [{ "appIDs": ["<TEAM_ID>.com.focal.app"], "components": [{ "/": "/gallery/join/*" }, { "/": "/group/join/*" }] }]
+      "details": [{ "appIDs": ["<TEAM_ID>.com.nikhilakiti.photos"], "components": [{ "/": "/gallery/join/*" }, { "/": "/group/join/*" }] }]
     }
   }
   ```
@@ -39,7 +39,7 @@ Feature: users share `https://focal.app/gallery/join/<id>` or `https://focal.app
 
 - [ ] Serve `/.well-known/assetlinks.json` from the backend with the app's SHA-256 certificate fingerprint
   ```json
-  [{ "relation": ["delegate_permission/common.handle_all_urls"], "target": { "namespace": "android_app", "package_name": "com.focal.app", "sha256_cert_fingerprints": ["..."] } }]
+  [{ "relation": ["delegate_permission/common.handle_all_urls"], "target": { "namespace": "android_app", "package_name": "com.nikhilakiti.photos", "sha256_cert_fingerprints": ["..."] } }]
   ```
 
 ### Join Screens: Show Entity Name
