@@ -115,6 +115,57 @@ export async function sendPushNotifications(
 
 const BUFFER_DELAY_MS = 60_000; // 60s quiet period after the last upload
 
+// Must outlive the trailing check so uploads near the end of a window still buffer.
+const WINDOW_TTL_SEC = Math.ceil(BUFFER_DELAY_MS / 1000) + 10;
+const BUFFER_TTL_SEC = 3600;
+
+// Keys are per-gallery so all uploaders share one throttle window per gallery.
+// The buffer is a Hash { uploaderId -> count } so each recipient's own uploads
+// can be left out of their total.
+const windowKey = (galleryId: string) => `photo:lock:${galleryId}`;
+const uploadBufferKey = (galleryId: string) => `photo:buffer:uploaders:${galleryId}`;
+const bufferJobKey = (galleryId: string) => `photo:buffer:job:${galleryId}`;
+
+const INCREMENT_BUFFER_LUA = `
+redis.call('hincrby', KEYS[1], ARGV[1], 1)
+redis.call('expire', KEYS[1], ARGV[2])
+return 1
+`;
+
+// Reads and clears the buffer in one step, so an upload landing while the job
+// runs is either in this result or left for the next check, never dropped.
+// The pending-job marker is only cleared if it still names the calling job.
+const TAKE_BUFFER_LUA = `
+local entries = redis.call('hgetall', KEYS[1])
+redis.call('del', KEYS[1])
+if redis.call('get', KEYS[2]) == ARGV[1] then
+  redis.call('del', KEYS[2])
+end
+return entries
+`;
+
+/**
+ * Atomically takes the buffered upload counts for a gallery, keyed by uploader.
+ */
+export async function takeBufferedUploads(
+  galleryId: string,
+  jobId: string,
+): Promise<Map<string, number>> {
+  const entries = await redis.eval(
+    TAKE_BUFFER_LUA,
+    2,
+    uploadBufferKey(galleryId),
+    bufferJobKey(galleryId),
+    jobId,
+  ) as string[];
+
+  const counts = new Map<string, number>();
+  for (let i = 0; i < entries.length; i += 2) {
+    counts.set(entries[i]!, parseInt(entries[i + 1]!, 10));
+  }
+  return counts;
+}
+
 /**
  * Throttle-aware enqueue for new photo notifications, keyed per gallery.
  * - First upload in a gallery window: send an immediate notification.
@@ -124,46 +175,49 @@ const BUFFER_DELAY_MS = 60_000; // 60s quiet period after the last upload
  */
 export async function smartThrottleNewPhoto(
   galleryId: string,
+  uploaderId: string,
   uploaderName: string,
   galleryName?: string,
   photoId?: string,
 ) {
-  // Keys are per-gallery so all uploaders share one throttle window per gallery.
-  const lockKey  = `photo:lock:${galleryId}`;
-  const bufferKey = `photo:buffer:${galleryId}`;
-  const jobIdKey  = `photo:buffer:job:${galleryId}`;
+  const lockKey = windowKey(galleryId);
+  const jobIdKey = bufferJobKey(galleryId);
   const jobPayload = { galleryId, galleryName: galleryName || '' };
 
-  const isLocked = await redis.get(lockKey);
+  // NX makes check-and-open a single step: of several simultaneous first
+  // uploads exactly one opens the window, the rest are buffered.
+  const openedWindow = await redis.set(lockKey, '1', 'EX', WINDOW_TTL_SEC, 'NX');
 
-  if (!isLocked) {
-    // First upload in this gallery window — send immediately and open the window.
-    await photoQueue.add('process-new-photo', {
-      galleryId,
-      photo: { id: photoId, uploaderName, galleryName: galleryName || '' },
-    });
-
-    await redis.set(lockKey, '1', 'EX', Math.ceil(BUFFER_DELAY_MS / 1000) + 10);
-
-    const job = await photoQueue.add('check-buffer', jobPayload, { delay: BUFFER_DELAY_MS });
-    await redis.set(jobIdKey, job.id as string, 'EX', 3600);
-  } else {
-    // Subsequent upload — increment gallery buffer and debounce the trailing check.
-    const newCount = await redis.incr(bufferKey);
-    if (newCount === 1) {
-      await redis.expire(bufferKey, 3600);
+  if (openedWindow === 'OK') {
+    try {
+      await photoQueue.add('process-new-photo', {
+        galleryId,
+        photo: { id: photoId, uploaderId, uploaderName, galleryName: galleryName || '' },
+      });
+    } catch (err) {
+      // Nothing was sent, so let the next upload try again.
+      await redis.del(lockKey).catch(() => {});
+      throw err;
     }
-
-    await redis.expire(lockKey, Math.ceil(BUFFER_DELAY_MS / 1000) + 10);
+  } else {
+    await redis.eval(
+      INCREMENT_BUFFER_LUA,
+      1,
+      uploadBufferKey(galleryId),
+      uploaderId,
+      String(BUFFER_TTL_SEC),
+    );
+    await redis.expire(lockKey, WINDOW_TTL_SEC);
 
     const existingJobId = await redis.get(jobIdKey);
     if (existingJobId) {
       const existingJob = await photoQueue.getJob(existingJobId);
       await existingJob?.remove().catch(() => {});
     }
-    const newJob = await photoQueue.add('check-buffer', jobPayload, { delay: BUFFER_DELAY_MS });
-    await redis.set(jobIdKey, newJob.id as string, 'EX', 3600);
   }
+
+  const job = await photoQueue.add('check-buffer', jobPayload, { delay: BUFFER_DELAY_MS });
+  await redis.set(jobIdKey, job.id as string, 'EX', BUFFER_TTL_SEC);
 }
 
 /**
