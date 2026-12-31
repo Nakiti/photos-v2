@@ -17,6 +17,7 @@ import { useLeaveGallery, useUpdateMyMembership } from '../../../hooks/useMember
 import { useAuth } from '../../../hooks/useAuth';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import FastImage from 'react-native-fast-image';
+import ReportModal from '../../../components/ReportModal';
 
 const ActionButton = ({ icon, label, onPress, isActive }: any) => (
   <TouchableOpacity style={styles.actionBtn} onPress={onPress} activeOpacity={0.6}>
@@ -69,6 +70,7 @@ const GalleryDetailsScreen = () => {
   }, [queryClient, galleryId]);
 
   const [isMuted, setIsMuted] = useState(false);
+  const [isReporting, setIsReporting] = useState(false);
 
   const isOwner = gallery?.ownerId === user?.id;
 
@@ -196,6 +198,12 @@ const GalleryDetailsScreen = () => {
                       />
                     </>
                   ) : (
+                    <>
+                    <ListRow
+                      icon="flag-outline"
+                      label="Report Gallery"
+                      onPress={() => setIsReporting(true)}
+                    />
                     <ListRow
                       icon="exit-outline"
                       label="Leave Gallery"
@@ -220,6 +228,7 @@ const GalleryDetailsScreen = () => {
                       isDestructive
                       isLast
                     />
+                    </>
                   )}
                 </View>
               </View>
@@ -227,6 +236,10 @@ const GalleryDetailsScreen = () => {
           )}
         </ScrollView>
       </SafeAreaView>
+      <ReportModal
+        target={isReporting ? { type: 'GALLERY', id: galleryId } : null}
+        onClose={() => setIsReporting(false)}
+      />
     </View>
   );
 };

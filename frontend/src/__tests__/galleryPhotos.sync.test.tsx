@@ -15,6 +15,7 @@ jest.mock('../services/api/gallery.service', () => ({
   getGalleryDetails: jest.fn().mockRejectedValue(new Error('offline')),
   getRateLimitState: jest.fn().mockResolvedValue(null),
 }));
+jest.mock('../services/api/safety.service', () => ({ getBlockedUsers: jest.fn().mockResolvedValue([]) }));
 const mockSocketHandlers: Record<string, any> = {};
 jest.mock('../services/socketClient', () => ({
   socket: { on: (e: string, h: any) => { mockSocketHandlers[e] = h; }, off: jest.fn() },

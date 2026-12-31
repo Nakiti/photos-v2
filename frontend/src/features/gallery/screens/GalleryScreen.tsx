@@ -10,6 +10,7 @@ import { useGallery } from '../../../hooks/useGalleryData';
 import { useQueryClient } from '@tanstack/react-query';
 import { useGalleryTags } from '../../../hooks/useGalleryTagData';
 import { useCreateOptimisticPhotos } from '../../../hooks/usePhotoData';
+import { useBlockedUsers } from '../../../hooks/useBlockedUsers';
 import { useGallerySocket } from '../../../hooks/useGallerySocket';
 import { useDatabase } from '@nozbe/watermelondb/react';
 import { Q } from '@nozbe/watermelondb';
@@ -52,6 +53,12 @@ const GalleryScreen = () => {
     likedOnly,
   });
   const { mutate: createOptimisticPhotos } = useCreateOptimisticPhotos();
+
+  // Blocking the person being filtered by would otherwise leave an empty gallery.
+  const { blockedIds } = useBlockedUsers();
+  useEffect(() => {
+    if (selectedUploaderId && blockedIds.has(selectedUploaderId)) setSelectedUploaderId(null);
+  }, [selectedUploaderId, blockedIds]);
 
   // Pull-to-refresh
   const [refreshing, setRefreshing] = useState(false);

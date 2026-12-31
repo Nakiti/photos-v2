@@ -108,6 +108,10 @@ const ProfileScreen = () => {
               onPress={() => navigation.navigate('ProfileFlow', { screen: 'NotificationSettings' })}
             />
             <SettingsRow
+              label="Blocked Users"
+              onPress={() => navigation.navigate('ProfileFlow', { screen: 'BlockedUsers' })}
+            />
+            <SettingsRow
               label="Sync & Data Usage"
               value="High Quality"
               onPress={() => navigation.navigate('ProfileFlow', { screen: 'DataSyncSettings' })}
