@@ -1,20 +1,48 @@
-import nodemailer from 'nodemailer';
+import nodemailer, { type Transporter } from 'nodemailer';
+import { createLogger } from './logger.js';
 
-const transporter = nodemailer.createTransport({
-	host: process.env['EMAIL_SMTP_HOST'] || 'smtp.ethereal.email',
-	port: parseInt(process.env['EMAIL_SMTP_PORT'] || '587'),
-	secure: process.env['EMAIL_SMTP_SECURE'] === 'true',
-	auth: {
-		user: process.env['EMAIL_SMTP_USER'] || '',
-		pass: process.env['EMAIL_SMTP_PASS'] || '',
-	},
-});
+const log = createLogger('email');
 
-const FROM_ADDRESS = process.env['EMAIL_FROM'] || 'Focal <noreply@focal.app>';
+const REQUIRED_VARS = ['EMAIL_SMTP_HOST', 'EMAIL_SMTP_USER', 'EMAIL_SMTP_PASS', 'EMAIL_FROM'];
+
+/**
+ * Reports missing email settings. Called at startup. Password reset emails can't
+ * be delivered without them, but the rest of the API still works, so it only logs.
+ */
+export function checkEmailConfig(): void {
+	const missing = REQUIRED_VARS.filter((key) => !process.env[key]);
+	if (missing.length === 0) return;
+	const message = 'email is not fully configured — password reset emails may not be delivered';
+	if (process.env['NODE_ENV'] === 'production') {
+		log.error({ missing }, message);
+	} else {
+		log.warn({ missing }, message);
+	}
+}
+
+let transporter: Transporter | undefined;
+
+function getTransporter(): Transporter {
+	if (transporter) return transporter;
+
+	const host = process.env['EMAIL_SMTP_HOST'];
+	if (!host) {
+		throw Object.assign(new Error('EMAIL_SMTP_HOST is not set'), { code: 'EMAIL_NOT_CONFIGURED' });
+	}
+	const user = process.env['EMAIL_SMTP_USER'];
+	transporter = nodemailer.createTransport({
+		host,
+		port: parseInt(process.env['EMAIL_SMTP_PORT'] || '587'),
+		secure: process.env['EMAIL_SMTP_SECURE'] === 'true',
+		// Local mail catchers and some relays take no credentials
+		...(user ? { auth: { user, pass: process.env['EMAIL_SMTP_PASS'] || '' } } : {}),
+	});
+	return transporter;
+}
 
 export async function sendPasswordResetEmail(to: string, code: string): Promise<void> {
-	await transporter.sendMail({
-		from: FROM_ADDRESS,
+	await getTransporter().sendMail({
+		from: process.env['EMAIL_FROM'] || 'Focal <noreply@focal.app>',
 		to,
 		subject: 'Your Focal password reset code',
 		text: [
