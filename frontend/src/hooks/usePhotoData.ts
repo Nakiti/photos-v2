@@ -1,9 +1,9 @@
 import { useDatabase } from "@nozbe/watermelondb/react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useAuth } from "./useAuth";
 import {v4 as uuid} from "uuid"
 import Photo from "../db/models/Photo";
-import { deletePhoto, uploadPhotoFlow } from "../services/api/photos.service";
+import { uploadPhotoFlow } from "../services/api/photos.service";
 import { useState, useEffect, useRef } from "react";
 import { updateOptimisticPhoto } from "../services/sync/photos.sync";
 import { recordLocalAttempt, findAttemptByPhotoId, markAttemptConfirmed, markAttemptRejected, checkLocalUploadLimit } from "../services/rateLimit.service";
@@ -409,30 +409,3 @@ export const usePhotoUploadQueue = () => {
       }
     }, [queuedPhotos, processUpload, connectionType, syncOverCellular]);
   };
-  
-  /**
-   * Hook for deleting a photo.
-   */
-  export const useDeletePhoto = () => {
-    const database = useDatabase();
-    const queryClient = useQueryClient();
-
-    return useMutation({
-      mutationFn: async (photo: Photo) => {
-        return deletePhoto(photo.galleryId, photo.id);
-      },
-      onSuccess: async (_data, photo) => {
-        const photoTagsCollection = database.collections.get<PhotoTag>('photo_tags');
-        const tags = await photoTagsCollection.query(Q.where('photo_id', photo.id)).fetch();
-        await database.write(async () => {
-          await database.batch(
-            ...tags.map(t => t.prepareDestroyPermanently()),
-            photo.prepareDestroyPermanently(),
-          );
-        });
-      },
-      onError: (_error, photo) => {
-        queryClient.invalidateQueries({ queryKey: ['gallery', photo.galleryId] });
-      },
-    });
-};

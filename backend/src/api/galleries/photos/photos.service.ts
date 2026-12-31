@@ -343,12 +343,17 @@ export async function confirmUploadedPhoto(
 export async function deletePhoto(requesterId: string, galleryId: string, photoId: string) {
   const photo = await prisma.photo.findUnique({
     where: { id: photoId },
-    select: { id: true, galleryId: true, uploaderId: true, s3Key: true, deletedAt: true, gallery: { select: { ownerId: true } } },
+    select: {
+      id: true, galleryId: true, uploaderId: true, s3Key: true, thumbnailKey: true, deletedAt: true,
+      gallery: { select: { ownerId: true, deletePermission: true } },
+    },
   });
   if (!photo || photo.galleryId !== galleryId || photo.deletedAt !== null) return false;
   const isOwner = photo.gallery.ownerId === requesterId;
-  const isUploader = photo.uploaderId === requesterId;
-  if (!isOwner && !isUploader) {
+  // Authors may delete their own photos only when the gallery setting allows it.
+  const isPermittedAuthor =
+    photo.uploaderId === requesterId && photo.gallery.deletePermission === 'ADMINS_AUTHORS';
+  if (!isOwner && !isPermittedAuthor) {
     const membership = await prisma.membership.findUnique({
       where: { userId_galleryId: { userId: requesterId, galleryId } },
       select: { role: true },
@@ -373,6 +378,15 @@ export async function deletePhoto(requesterId: string, galleryId: string, photoI
 
   if (!deleted) return false;
   broadcastPhotoDeleted(galleryId, photoId);
+
+  // Remove the files in the background, with retries. The photo is already gone
+  // for users, so a queue outage must not fail the request.
+  photoQueue.add(
+    'delete-photo-files',
+    { photoId, galleryId, keys: [photo.s3Key, photo.thumbnailKey].filter(Boolean) },
+    { attempts: 8, backoff: { type: 'exponential', delay: 30_000 }, removeOnComplete: true },
+  ).catch(err => log.error({ err, photoId, galleryId }, 'failed to queue photo file deletion'));
+
   return true;
 }
 
