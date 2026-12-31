@@ -1,4 +1,5 @@
 import apiClient from '../apiClient';
+import type { Invite } from './join.service';
 import { Gallery } from '../../types'; // Assuming you have a types directory
 import { UpdateGalleryRequest } from '../../types/gallery.types';
 
@@ -110,9 +111,9 @@ export const removeMember = async (galleryId: string, userId: string): Promise<v
  * @param galleryId The gallery id
  * @returns Promise resolving to an array of photo ids
  */
-export const getGalleryShareLink = async (galleryId: string): Promise<string> => {
+export const getGalleryInvite = async (galleryId: string): Promise<Invite> => {
   const response = await apiClient.get(`/api/v1/galleries/${galleryId}/share-link`);
-  return response.data.shareLink as string;
+  return response.data as Invite;
 };
 
 export const getGalleryPhotoIdsForSync = async (

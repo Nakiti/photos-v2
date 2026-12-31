@@ -1,9 +1,10 @@
-import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { View, FlatList, StyleSheet, Text, RefreshControl } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useGroups } from '../../../hooks/useGroupData';
 import GroupListHeader from '../components/GroupListHeader';
 import { useQueryClient } from '@tanstack/react-query';
+import SearchBar from '../../../components/SearchBar';
 import GroupCard from '../components/GroupCard';
 
 const GroupsListScreen = () => {
@@ -13,7 +14,7 @@ const GroupsListScreen = () => {
   const queryClient = useQueryClient();
   const { groups, isLoading, isSyncing } = useGroups(search);
 
-  const filtered = useMemo(() => groups, [groups]);
+  const searchTerm = search.trim();
 
   const prevIsSyncing = useRef(isSyncing);
   useEffect(() => {
@@ -44,11 +45,15 @@ const GroupsListScreen = () => {
   return (
     <View style={styles.container}>
       <GroupListHeader />
+      {/* Outside the list, so it keeps focus when the results change */}
+      <SearchBar value={search} onChangeText={setSearch} placeholder="Search groups" />
       <FlatList
-        data={filtered}
+        data={groups}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
         renderItem={renderItem}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -60,7 +65,9 @@ const GroupsListScreen = () => {
         ListEmptyComponent={
           <View style={styles.emptyState}>
             <Text style={styles.emptyText}>
-              {isLoading ? 'Loading…' : 'No groups yet'}
+              {searchTerm
+                ? `No results for “${searchTerm}”`
+                : isLoading ? 'Loading…' : 'No groups yet'}
             </Text>
           </View>
         }

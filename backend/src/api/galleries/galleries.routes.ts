@@ -78,7 +78,7 @@ router.get('/:galleryId/rate-limit-state', isAuthenticated, getRateLimitState);
 
 /**
  * @route GET /api/v1/galleries/:galleryId/share-link
- * @summary Generate a Branch.io deep link for sharing a gallery
+ * @summary Get the invite link and join code for sharing a gallery
  * @access Private
  */
 router.get('/:galleryId/share-link', isAuthenticated, getShareLink);

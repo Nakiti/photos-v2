@@ -1,4 +1,5 @@
 import apiClient from '../apiClient';
+import type { Invite } from './join.service';
 
 export interface GroupApiResponse {
   id: string;
@@ -75,9 +76,9 @@ export const requestGroupIconPresign = async (
   return response.data;
 };
 
-export const getGroupShareLink = async (groupId: string): Promise<string> => {
+export const getGroupInvite = async (groupId: string): Promise<Invite> => {
   const response = await apiClient.get(`/api/v1/communities/${groupId}/share-link`);
-  return response.data.shareLink as string;
+  return response.data as Invite;
 };
 
 export const joinGroup = async (groupId: string) => {

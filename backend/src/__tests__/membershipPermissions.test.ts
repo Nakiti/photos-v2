@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from 'express';
 import request from 'supertest';
+import { serve } from './testServer.js';
 
 const h = vi.hoisted(() => ({ leaveRoom: vi.fn() }));
 
@@ -37,6 +38,7 @@ let addPermission: 'ANYONE' | 'ADMIN';
 let groupRoles: Record<string, Role>;
 
 const app = express();
+const server = serve(app);
 app.use(express.json());
 app.use((req: any, _res, next) => { req.user = { id: req.headers['x-user'] }; next(); });
 app.post('/galleries/:galleryId/members', galleryMembers.addMember);
@@ -50,7 +52,7 @@ app.put('/groups/:groupId/members/:userId/promote', groupMembers.promoteMember);
 app.delete('/groups/:groupId/leave', groupMembers.leaveGroup);
 
 const as = (user: string, method: 'post' | 'put' | 'delete', path: string, body?: object) =>
-  request(app)[method](path).set('x-user', user).send(body);
+  request(server)[method](path).set('x-user', user).send(body);
 
 beforeEach(() => {
   vi.clearAllMocks();

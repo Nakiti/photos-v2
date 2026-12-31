@@ -7,6 +7,7 @@ import { buildMediaUrl, toMediaUrl } from '../../../libs/media.js';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import config from '../../../config/config.js';
 import {v4 as uuidv4} from "uuid"
+import { ensureJoinCode } from '../join/join.service.js';
 import { broadcastGalleryUpdated } from '../../../libs/socket.manager.js';
 import { s3Client as s3 } from '../../../libs/s3.js';
 import { withGalleryLock } from '../../../libs/galleryLock.js';
@@ -654,7 +655,8 @@ export async function transferOwnership(
 
 /**
  * Search through galleries the user has access to (owned or member of) with flexible filtering.
- * Supports general search term and specific field filters with case-insensitive partial matching.
+ * Supports general search term and specific field filters with partial matching, which
+ * is case-insensitive because of the MySQL collation (Prisma's `mode` isn't supported there).
  * @param userId - Authenticated user's ID
  * @param filters - Object containing search criteria
  * @returns Array of galleries matching the search criteria with pagination info
@@ -678,21 +680,21 @@ export async function searchGalleries(
   // If general search is provided, search across multiple fields
   if (search && search.trim()) {
     whereConditions.push(
-      { name: { contains: search, mode: 'insensitive' } },
-      { location: { contains: search, mode: 'insensitive' } }
+      { name: { contains: search } },
+      { location: { contains: search } }
     );
   }
 
   // Add specific field filters (these are combined with AND)
   const andConditions: any = {};
   if (name && name.trim()) {
-    andConditions.name = { contains: name, mode: 'insensitive' };
+    andConditions.name = { contains: name };
   }
   if (type) {
     andConditions.type = type;
   }
   if (location && location.trim()) {
-    andConditions.location = { contains: location, mode: 'insensitive' };
+    andConditions.location = { contains: location };
   }
 
   // Construct the gallery filter
@@ -800,7 +802,7 @@ export async function searchGalleries(
   };
 }
 
-export async function createGalleryShareLink(userId: string, galleryId: string): Promise<string> {
+export async function createGalleryShareLink(userId: string, galleryId: string) {
   const gallery = await prisma.gallery.findFirst({
     where: {
       id: galleryId,
@@ -809,5 +811,8 @@ export async function createGalleryShareLink(userId: string, galleryId: string):
     select: { id: true, name: true },
   });
   if (!gallery) throw new Error('Gallery not found or inaccessible');
-  return `https://focal.app/gallery/join/${galleryId}`;
+  return {
+    shareLink: `https://focal.app/gallery/join/${galleryId}`,
+    joinCode: await ensureJoinCode('gallery', galleryId),
+  };
 }

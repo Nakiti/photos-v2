@@ -123,15 +123,15 @@ export async function transferOwnership(req: Request, res: Response) {
 
 /**
  * GET /api/v1/communities/:groupId/share-link
- * Generate a Branch.io deep link for sharing a group.
+ * Get the invite link and join code for sharing a group (members only).
  */
 export async function getShareLink(req: Request, res: Response) {
 	const userId = (req as any).user?.id as string | undefined;
 	if (!userId) return res.status(401).json({ message: 'Unauthorized' });
 	const { groupId } = req.params as { groupId: string };
 	try {
-		const shareLink = await groupsService.createGroupShareLink(userId, groupId);
-		return res.status(200).json({ shareLink });
+		const invite = await groupsService.createGroupShareLink(userId, groupId);
+		return res.status(200).json(invite);
 	} catch (e: any) {
 		if (e?.message?.includes('not found')) return res.status(404).json({ message: e.message });
 		return res.status(500).json({ message: 'Failed to generate share link' });
