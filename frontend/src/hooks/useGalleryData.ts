@@ -14,6 +14,7 @@ import { getRateLimitState } from '../services/api/gallery.service';
 import { discardUnsyncedPhoto } from '../services/localPhoto.service';
 import { syncGalleryPhotos } from '../services/sync/galleryPhotos.sync';
 import { observeRecord } from '../db/observeRecord';
+import { useWithoutBlockedPhotos } from './useBlockedUsers';
 import Photo from '../db/models/Photo';
 import { CreateGalleryRequest } from '../services/api/gallery.service';
 
@@ -109,7 +110,8 @@ export const useLocalGallery = (
 ) => {
   const database = useDatabase();
   const [gallery, setGallery] = useState<Gallery | null>(null);
-  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [allPhotos, setPhotos] = useState<Photo[]>([]);
+  const photos = useWithoutBlockedPhotos(allPhotos);
   const selectedTagId = options?.tagId ?? null;
   const selectedUploaderId = options?.uploaderId ?? null;
   const likedOnly = options?.likedOnly ?? false;
@@ -159,7 +161,8 @@ export const useLocalGallery = (
 export const useGallery = (galleryId: string | null, options?: { tagId?: string | null; uploaderId?: string | null; likedOnly?: boolean }) => {
   const database = useDatabase();
   const [gallery, setGallery] = useState<Gallery | null>(null);
-  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [allPhotos, setPhotos] = useState<Photo[]>([]);
+  const photos = useWithoutBlockedPhotos(allPhotos);
   const selectedTagId = options?.tagId ?? null;
   const selectedUploaderId = options?.uploaderId ?? null;
   const likedOnly = options?.likedOnly ?? false;
@@ -251,7 +254,7 @@ export const useGallery = (galleryId: string | null, options?: { tagId?: string 
   return {
     gallery,
     photos,
-    isLoading: (metaQuery.isLoading && !gallery) || (photosQuery.isLoading && photos.length === 0),
+    isLoading: (metaQuery.isLoading && !gallery) || (photosQuery.isLoading && allPhotos.length === 0),
     isSyncing: metaQuery.isFetching || photosQuery.isFetching,
     isError: metaQuery.isError || photosQuery.isError,
     error: metaQuery.error ?? photosQuery.error,

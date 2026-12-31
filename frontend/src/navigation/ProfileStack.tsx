@@ -4,6 +4,7 @@ import EditProfileScreen from "../features/profile/screens/EditProfileScreen";
 import DefaultHeader from "../components/DefaultHeader";
 import DataSyncSettingsScreen from "../features/profile/screens/ProfileSettings/DataSyncSettingsScreen";
 import NotificationSettingsScreen from "../features/profile/screens/ProfileSettings/NotificationSettingsScreen";
+import BlockedUsersScreen from "../features/profile/screens/ProfileSettings/BlockedUsersScreen";
 import DeleteAccountScreen from "../features/profile/screens/DeleteAccountScreen";
 import HelpCenterScreen from "../features/profile/screens/HelpCenterScreen";
 
@@ -38,6 +39,13 @@ const ProfileStack = () => {
                 component={DataSyncSettingsScreen}
                 options={{
                     header: () => <DefaultHeader title="Data Sync"/>
+                }}
+            />
+            <Stack.Screen
+                name="BlockedUsers"
+                component={BlockedUsersScreen}
+                options={{
+                    header: () => <DefaultHeader title="Blocked Users" />
                 }}
             />
             <Stack.Screen

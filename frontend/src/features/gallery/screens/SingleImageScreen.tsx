@@ -12,6 +12,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getPhotoLikeStatus, likePhoto, unlikePhoto } from "../../../services/api/photos.service";
 import { PhotoUploadingError } from "../../../services/localPhoto.service";
 import { useAuth } from "../../../hooks/useAuth";
+import { useBlockUser } from "../../../hooks/useBlockedUsers";
+import { confirmBlock, showActionMenu } from "../../../components/actionMenu";
+import ReportModal, { ReportTarget } from "../../../components/ReportModal";
 import SingleImageHeader from "../../gallery/components/SingleImageHeader";
 import SingleImageBottomBar from "../../gallery/components/SingleImageBottomBar";
 import SingleImageTagDropdown from "../../gallery/components/SingleImageTagDropdown";
@@ -198,6 +201,27 @@ const SingleImageScreen = () => {
     );
   };
 
+  const { mutate: blockUser } = useBlockUser();
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+
+  const handleMore = () => {
+    if (!current) return;
+    const { id: photoId, uploaderId } = current;
+    showActionMenu(uploaderName, [
+      { label: 'Report photo', onPress: () => setReportTarget({ type: 'PHOTO', id: photoId }) },
+      {
+        label: 'Block user',
+        destructive: true,
+        onPress: () => confirmBlock(uploaderName, () => {
+          blockUser({ id: uploaderId, name: uploaderName });
+          // The photo being viewed is about to disappear.
+          navigation.goBack();
+        }),
+      },
+    ]);
+  };
+  const isOthersPhoto = !!current?.uploaderId && !!currentUser && current.uploaderId !== currentUser.id;
+
   const takenAt =
     current?.createdAt ? new Date(current.createdAt).toLocaleString() : "";
 
@@ -227,6 +251,7 @@ const SingleImageScreen = () => {
         onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}
         canDelete={canDelete}
         onPressDelete={handleDelete}
+        onPressMore={isOthersPhoto ? handleMore : undefined}
       />
 
       <SingleImageFilmstrip
@@ -264,6 +289,8 @@ const SingleImageScreen = () => {
         onPressLike={() => { if (currentPhotoId) likeMutation.mutate(); }}
         liked={liked}
       />
+
+      <ReportModal target={reportTarget} onClose={() => setReportTarget(null)} />
     </View>
   );
 };

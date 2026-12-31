@@ -110,6 +110,10 @@ const ProfileScreen = () => {
               onPress={() => navigation.navigate('ProfileFlow', { screen: 'NotificationSettings' })}
             />
             <SettingsRow
+              label="Blocked Users"
+              onPress={() => navigation.navigate('ProfileFlow', { screen: 'BlockedUsers' })}
+            />
+            <SettingsRow
               label="Sync & Data Usage"
               value={preferences && (preferences.uploadQuality === 'original' ? 'Original' : 'High Efficiency')}
               onPress={() => navigation.navigate('ProfileFlow', { screen: 'DataSyncSettings' })}

@@ -11,9 +11,10 @@ type Props = {
   onLayout?: (e: LayoutChangeEvent) => void;
   canDelete?: boolean;
   onPressDelete?: () => void;
+  onPressMore?: () => void;
 };
 
-const SingleImageHeader = ({ visible, uploaderName, takenAt, onBack, onLayout, canDelete, onPressDelete }: Props) => {
+const SingleImageHeader = ({ visible, uploaderName, takenAt, onBack, onLayout, canDelete, onPressDelete, onPressMore }: Props) => {
   return (
     <View
       style={[styles.header, { opacity: visible ? 1 : 0 }]}
@@ -28,13 +29,22 @@ const SingleImageHeader = ({ visible, uploaderName, takenAt, onBack, onLayout, c
           <Text numberOfLines={1} style={styles.title}>{uploaderName || "Photo"}</Text>
           {!!takenAt && <Text numberOfLines={1} style={styles.subtitle}>{takenAt}</Text>}
         </View>
-        {canDelete ? (
+        {canDelete && (
           <TouchableOpacity onPress={onPressDelete} style={styles.roundButton}>
             <Ionicons name="trash-outline" size={18} color="#111" />
           </TouchableOpacity>
-        ) : (
-          <View style={styles.rightPlaceholder} />
         )}
+        {onPressMore && (
+          <TouchableOpacity
+            onPress={onPressMore}
+            style={[styles.roundButton, canDelete && styles.secondButton]}
+            accessibilityRole="button"
+            accessibilityLabel="More options"
+          >
+            <Ionicons name="ellipsis-horizontal" size={18} color="#111" />
+          </TouchableOpacity>
+        )}
+        {!canDelete && !onPressMore && <View style={styles.rightPlaceholder} />}
       </View>
     </View>
   );
@@ -66,6 +76,9 @@ const styles = StyleSheet.create({
     backgroundColor: "#f2f2f7",
     alignItems: "center",
     justifyContent: "center",
+  },
+  secondButton: {
+    marginLeft: 8,
   },
   titleBlock: {
     flex: 1,

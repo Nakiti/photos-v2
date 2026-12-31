@@ -8,15 +8,15 @@ import {
   ActivityIndicator,
   Text,
   TouchableOpacity,
-  ActionSheetIOS,
-  Alert,
-  Platform,
 } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useRoute } from '@react-navigation/native';
 import { useMemberships, useMyMembership, useDenyOrRemoveMember } from '../../../hooks/useMembershipData';
 import { useGallery } from '../../../hooks/useGalleryData';
 import { useAuth } from '../../../hooks/useAuth';
+import { useBlockedUsers, useBlockUser, useUnblockUser } from '../../../hooks/useBlockedUsers';
+import { confirmBlock, showActionMenu } from '../../../components/actionMenu';
+import ReportModal, { ReportTarget } from '../../../components/ReportModal';
 import MemberItem from '../components/MemberItem';
 import UserInfoCard from '../../../components/UserInfoCard';
 
@@ -70,43 +70,29 @@ const GalleryMembersScreen = () => {
     );
   }, [displayMembers, searchText]);
 
+  const { blockedIds } = useBlockedUsers();
+  const { mutate: blockUser } = useBlockUser();
+  const { mutate: unblockUser } = useUnblockUser();
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+
   const handleRightPress = (member: DisplayUser) => {
-    const isSelf = member.id === currentUser?.id;
-    const isOwner = member.id === gallery?.ownerId;
+    const { id, name, handle, avatarUri: avatarUrl } = member;
+    // The owner can't be removed
+    const canRemove = isAdminOrOwner && id !== gallery?.ownerId;
 
-    // Can't remove yourself (use "Leave gallery") or the owner
-    if (isSelf || isOwner) return;
-
-    const memberName = member.name;
-
-    if (Platform.OS === 'ios') {
-      ActionSheetIOS.showActionSheetWithOptions(
-        {
-          options: ['Cancel', 'Remove from gallery'],
-          destructiveButtonIndex: 1,
-          cancelButtonIndex: 0,
-          title: memberName,
-        },
-        (buttonIndex) => {
-          if (buttonIndex === 1) {
-            removeMember({ galleryId, userId: member.id });
-          }
-        }
-      );
-    } else {
-      Alert.alert(
-        'Remove Member',
-        `Remove ${memberName} from this gallery?`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Remove',
-            style: 'destructive',
-            onPress: () => removeMember({ galleryId, userId: member.id }),
+    showActionMenu(name, [
+      { label: 'Report user', onPress: () => setReportTarget({ type: 'USER', id }) },
+      blockedIds.has(id)
+        ? { label: 'Unblock user', onPress: () => unblockUser({ id }) }
+        : {
+            label: 'Block user',
+            destructive: true,
+            onPress: () => confirmBlock(name, () => blockUser({ id, name, handle, avatarUrl })),
           },
-        ]
-      );
-    }
+      ...(canRemove
+        ? [{ label: 'Remove from gallery', destructive: true, onPress: () => removeMember({ galleryId, userId: id }) }]
+        : []),
+    ]);
   };
 
   const ListHeader = () => (
@@ -143,8 +129,6 @@ const GalleryMembersScreen = () => {
             keyExtractor={(item) => String(item.id)}
             renderItem={({ item }) => {
               const isSelf = item.id === currentUser?.id;
-              const isOwner = item.id === gallery?.ownerId;
-              const canRemove = isAdminOrOwner && !isSelf && !isOwner;
               return (
                 <MemberItem
                   name={item.name}
@@ -152,7 +136,7 @@ const GalleryMembersScreen = () => {
                   handle={item.handle}
                   avatarUri={item.avatarUri}
                   onPressLeft={() => setSelectedMember(item)}
-                  onPressRight={canRemove ? () => handleRightPress(item) : undefined}
+                  onPressRight={isSelf ? undefined : () => handleRightPress(item)}
                 />
               );
             }}
@@ -178,6 +162,7 @@ const GalleryMembersScreen = () => {
           />
         )}
       </SafeAreaView>
+      <ReportModal target={reportTarget} onClose={() => setReportTarget(null)} />
     </View>
   );
 };
