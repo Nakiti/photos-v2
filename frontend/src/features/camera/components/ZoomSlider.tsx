@@ -10,7 +10,6 @@ type ZoomSliderProps = {
 const ZoomSlider = ({ zoom, setZoom }: ZoomSliderProps) => {
    const manualZoom = useRef(zoom);
    const SLIDER_HEIGHT = 200;
-   const HANDLE_HEIGHT = 24;
    const MAX_ZOOM = 0.5;
 
    const manualZoomGesture = Gesture.Pan()
@@ -25,7 +24,6 @@ const ZoomSlider = ({ zoom, setZoom }: ZoomSliderProps) => {
       })
       .runOnJS(true);
 
-   const handleTravelRange = SLIDER_HEIGHT - HANDLE_HEIGHT;
    const handleY = SLIDER_HEIGHT * (0.5 - zoom / MAX_ZOOM)
 
    return (

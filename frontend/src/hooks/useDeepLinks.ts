@@ -39,7 +39,7 @@ export function useDeepLinks() {
       const parsed = parseUrl(url);
       if (parsed) setPendingLink(parsed);
     });
-  }, []);
+  }, [setPendingLink]);
 
   // Warm start: app already running when link arrives
   useEffect(() => {

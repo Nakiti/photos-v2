@@ -2,9 +2,7 @@ import { Database } from "@nozbe/watermelondb";
 import { Q } from "@nozbe/watermelondb";
 import Photo from "../../db/models/Photo";
 import { Photo as PhotoApi } from "../../types";
-import Tag from "../../db/models/Tag";
 import PhotoTag from "../../db/models/PhotoTag";
-import { TagApi } from "../api/tags.service";
 
 // Photos that still belong to the upload queue. Sync must neither overwrite them nor
 // create a second row for the same upload.

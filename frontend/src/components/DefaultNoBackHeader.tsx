@@ -1,6 +1,4 @@
-import { View, TouchableOpacity, Text, StyleSheet } from "react-native";
-import Ionicons from 'react-native-vector-icons/Ionicons';
-import { useNavigation } from "@react-navigation/native";
+import { View, Text, StyleSheet } from "react-native";
 
 
 const DefaultNoBackHeader = ({ title, } : { title: string }) => {

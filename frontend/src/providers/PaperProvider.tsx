@@ -1,6 +1,5 @@
 import { useColorScheme } from "react-native";
 import { PaperProvider as PaperProviderBase } from "react-native-paper";
-import { useTheme } from "react-native-paper";
 import { MD3LightTheme, MD3DarkTheme } from 'react-native-paper';
 
 const AxiomLightTheme = {

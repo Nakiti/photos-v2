@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import Ionicons from "react-native-vector-icons/Ionicons";
-import FastImage from 'react-native-fast-image';
+import UserAvatar from '../../../components/UserAvatar';
 
 type MemberItemProps = {
   name: string;
@@ -18,14 +18,7 @@ const MemberItem = ({ role, name, handle, avatarUri, onPressLeft, onPressRight }
   return (
     <View style={styles.container}>
       <TouchableOpacity style={styles.left} onPress={onPressLeft} activeOpacity={0.5}>
-        <FastImage
-          source={{
-            uri: avatarUri || "https://upload.wikimedia.org/wikipedia/commons/a/ac/Default_pfp.jpg",
-            priority: FastImage.priority.normal,
-          }}
-          style={styles.avatar}
-          resizeMode={FastImage.resizeMode.cover}
-        />
+        <UserAvatar uri={avatarUri} name={name} size={44} style={styles.avatar} />
         <View style={styles.texts}>
           <View style={styles.nameRow}>
             <Text style={styles.name} numberOfLines={1}>{name}</Text>

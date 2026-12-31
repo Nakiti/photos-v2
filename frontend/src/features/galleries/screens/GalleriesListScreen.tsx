@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState, useRef } from 'react';
-import { View, StyleSheet, FlatList, RefreshControl, Text } from 'react-native';
+import { View, StyleSheet, ActivityIndicator, FlatList, RefreshControl, Text } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useGalleries } from '../../../hooks/useGalleryData';
@@ -23,7 +23,7 @@ const GalleriesListScreen = () => {
     return () => clearTimeout(handler);
   }, [query]);
 
-  const { galleries, isLoading, isSyncing, isError, error } = useGalleries(undefined, debouncedQuery);
+  const { galleries, isLoading, isSyncing, isError } = useGalleries(undefined, debouncedQuery);
 
   const prevIsSyncing = useRef(isSyncing);
   useEffect(() => {
@@ -36,12 +36,12 @@ const GalleriesListScreen = () => {
     queryClient.invalidateQueries({ queryKey: ['galleries'] });
   }, [queryClient]);
 
-  const handleGroupPress = (galleryId: string) => {
+  const handleGroupPress = useCallback((galleryId: string) => {
     (navigation as any).navigate('Gallery', {
       screen: 'Gallery',
       params: { galleryId },
     });
-  };
+  }, [navigation]);
 
   const renderItem = useCallback(({ item }: { item: Gallery }) => {
     const unseenCount = item.lastViewedAt
@@ -63,24 +63,30 @@ const GalleriesListScreen = () => {
         onPress={() => handleGroupPress(item.id)}
       />
     );
-  }, []);
+  }, [handleGroupPress]);
 
   const keyExtractor = useCallback((item: Gallery) => item.id, []);
 
   const searchTerm = debouncedQuery.trim();
-  const ListEmptyComponent = useCallback(() => (
-    <View style={styles.emptyContainer}>
-      <View style={styles.emptyIconWrap}>
-        <Ionicons name={searchTerm ? 'search-outline' : 'albums-outline'} size={28} color="#CCCCCC" />
+  const ListEmptyComponent = useCallback(() => {
+    if (isLoading) return <ActivityIndicator style={styles.loading} color="#999" accessibilityLabel="Loading galleries" />;
+
+    let content = { icon: 'albums-outline', title: 'No galleries', text: 'Tap + to create your first gallery.' };
+    if (searchTerm) {
+      content = { icon: 'search-outline', title: 'No results', text: `No galleries match “${searchTerm}”.` };
+    } else if (isError) {
+      content = { icon: 'cloud-offline-outline', title: "Couldn't load galleries", text: 'Check your connection, then pull down to try again.' };
+    }
+    return (
+      <View style={styles.emptyContainer}>
+        <View style={styles.emptyIconWrap}>
+          <Ionicons name={content.icon} size={28} color="#CCCCCC" />
+        </View>
+        <Text style={styles.emptyTitle}>{content.title}</Text>
+        <Text style={styles.emptySubtext}>{content.text}</Text>
       </View>
-      <Text style={styles.emptyTitle}>{searchTerm ? 'No results' : 'No galleries'}</Text>
-      <Text style={styles.emptySubtext}>
-        {searchTerm
-          ? `No galleries match “${searchTerm}”.`
-          : "Tap + to create your first gallery."}
-      </Text>
-    </View>
-  ), [searchTerm]);
+    );
+  }, [searchTerm, isLoading, isError]);
 
   return (
     <View style={styles.container}>
@@ -110,6 +116,7 @@ const GalleriesListScreen = () => {
 };
 
 const styles = StyleSheet.create({
+  loading: { marginTop: 64 },
   container: {
     flex: 1,
     backgroundColor: '#FAFAFA',

@@ -23,7 +23,7 @@ import { syncGroupMembers } from '../services/sync/groupMemberships.sync';
 import { getMembers as getGroupMembers } from '../services/api/groupMemberships.service';
 import { syncGroups, syncGroupDetails } from '../services/sync/groups.sync';
 import { getGalleriesByCommunityId, type GalleryApiResponse } from '../services/api/gallery.service';
-import { syncGalleries, syncCommunityGalleries } from '../services/sync/gallery.sync';
+import { syncCommunityGalleries } from '../services/sync/gallery.sync';
 
 export const useGroups = (searchQuery?: string) => {
   const database = useDatabase();
@@ -227,7 +227,6 @@ export const useDeleteGroup = () => {
 
 export const useLeaveGroup = () => {
   const queryClient = useQueryClient();
-  const database = useDatabase();
   return useMutation({
     mutationFn: (groupId: string) => leaveGroup(groupId),
     onSuccess: () => {
@@ -269,7 +268,7 @@ export const useUpdateGroupIcon = (groupId: string | null) => {
       const updated = await updateGroup(groupId, { iconUrl: finalUrl });
       return updated;
     },
-    onSuccess: async (updatedGroup, variables, context) => {
+    onSuccess: async (updatedGroup) => {
       await syncGroupDetails(database, updatedGroup);
       const id = updatedGroup?.id;
       if (id) {

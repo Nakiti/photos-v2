@@ -8,15 +8,12 @@ type GalleryImage = any;
 
 type SingleImageProps = {
    imageSize: number;
-   images: GalleryImage[];
    item: GalleryImage;
-   index: number;
    galleryId: string;
    selectedTagId: string;
-   onPress?: (index: number, images: GalleryImage[]) => void;
 };
 
-const SingleImage = ({ imageSize, images, item, index, galleryId, selectedTagId }: SingleImageProps) => {
+const SingleImage = ({ imageSize, item, galleryId, selectedTagId }: SingleImageProps) => {
    const navigation = useNavigation<any>()
    const [imageError, setImageError] = useState(false);
 

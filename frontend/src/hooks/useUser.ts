@@ -3,12 +3,11 @@ import { useDatabase } from '@nozbe/watermelondb/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import UserModel from '../db/models/User';
 import { useAuthStore } from '../stores/auth.store';
-import { addDeviceToken, getMyProfile, updateMyProfile, UpdateMyProfileRequest, RegisterDeviceRequest, UserProfile, uploadNewAvatar, searchUsers, SearchUsersRequest, SearchUsersResponse } from '../services/api/userService';
+import { addDeviceToken, getMyProfile, updateMyProfile, UpdateMyProfileRequest, RegisterDeviceRequest, UserProfile, uploadNewAvatar, searchUsers, SearchUsersRequest } from '../services/api/userService';
 import { syncCurrentUser } from '../services/sync/user.sync';
 
 export const useUser = () => {
   const database = useDatabase();
-  const queryClient = useQueryClient();
   const { user: authUser, setUser: setAuthUser } = useAuthStore();
 
   const [currentUser, setCurrentUser] = useState<UserModel | null>(null);

@@ -3,8 +3,6 @@ import { StyleSheet, Platform, View } from "react-native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import Ionicons from 'react-native-vector-icons/Ionicons';
 
-import ProfileStack from "./ProfileStack";
-import GalleriesStack from "./GalleriesStack";
 import GroupsListScreen from "../features/groups/screens/GroupsListScreen";
 import GalleriesListScreen from "../features/galleries/screens/GalleriesListScreen";
 import ProfileScreen from "../features/profile/screens/ProfileScreen"

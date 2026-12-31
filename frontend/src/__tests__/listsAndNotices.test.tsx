@@ -75,6 +75,17 @@ describe.each([
     await wait(350); // the galleries list waits for a pause in typing
   };
 
+  it('does not claim the list is empty while loading or after a failure', async () => {
+    let fail: (error: Error) => void = () => {};
+    api.get.mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
+    await render(<Screen />);
+    expect(text()).not.toContain(emptyText);
+    await act(async () => { fail(new Error('offline')); });
+    await wait();
+    expect(text()).toContain("Couldn't load");
+    expect(text()).not.toContain(emptyText);
+  });
+
   it('filters the list, says when nothing matches and keeps the same input throughout', async () => {
     api.get.mockResolvedValue({ data: respond(['Beach Trip', 'Family']) });
     await render(<Screen />);

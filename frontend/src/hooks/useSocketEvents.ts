@@ -6,7 +6,7 @@ import { Photo as PhotoApi } from '../types';
 import { reconcileDeletedPhotosSince, syncPhotos } from '../services/sync/photos.sync';
 import { createCoalescer } from '../services/sync/coalesce';
 import { syncGalleryDetails } from '../services/sync/gallery.sync';
-import { Database, Q } from '@nozbe/watermelondb';
+import { Q } from '@nozbe/watermelondb';
 import Photo from '../db/models/Photo';
 import PhotoTag from '../db/models/PhotoTag';
 
@@ -25,22 +25,6 @@ export const useSocketEvents = () => {
   const isInitialConnectRef = useRef(true);
 
   useEffect(() => {
-    const syncPhotoThumbnail = async (db: Database, photoId: string, thumbnailUrl: string) => {
-      try {
-        const photosCollection = db.collections.get<Photo>('photos');
-        const photo = await photosCollection.find(photoId);
-        await db.write(async () => {
-          await photo.update(r => {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            (r as any).thumbnailUri = thumbnailUrl;
-          });
-        });
-        console.log('[Local][Socket] thumbnail updated:', { photoId });
-      } catch {
-        console.warn('[Local][Socket] thumbnail update skipped; photo not found:', { photoId });
-      }
-    };
-
     const photoSync = createCoalescer((galleryId) => {
       queryClient.invalidateQueries({ queryKey: ['gallery', galleryId, 'photos'], refetchType: 'active' });
     }, PHOTO_SYNC_INTERVAL_MS);

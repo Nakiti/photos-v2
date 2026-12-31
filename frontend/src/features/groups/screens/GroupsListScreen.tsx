@@ -12,7 +12,7 @@ const GroupsListScreen = () => {
   const [search, setSearch] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const queryClient = useQueryClient();
-  const { groups, isLoading, isSyncing } = useGroups(search);
+  const { groups, isLoading, isSyncing, isError } = useGroups(search);
 
   const searchTerm = search.trim();
 
@@ -67,7 +67,9 @@ const GroupsListScreen = () => {
             <Text style={styles.emptyText}>
               {searchTerm
                 ? `No results for “${searchTerm}”`
-                : isLoading ? 'Loading…' : 'No groups yet'}
+                : isLoading
+                  ? 'Loading…'
+                  : isError ? "Couldn't load groups. Pull down to try again." : 'No groups yet'}
             </Text>
           </View>
         }
