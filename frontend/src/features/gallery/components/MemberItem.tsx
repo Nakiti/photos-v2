@@ -40,7 +40,7 @@ const MemberItem = ({ role, name, handle, avatarUri, onPressLeft, onPressRight }
       </TouchableOpacity>
 
       {onPressRight ? (
-        <TouchableOpacity style={styles.right} onPress={onPressRight} activeOpacity={0.5}>
+        <TouchableOpacity style={styles.right} onPress={onPressRight} activeOpacity={0.5} accessibilityLabel={`Options for ${name}`}>
           <Ionicons name="ellipsis-horizontal" size={18} color="#CCCCCC" />
         </TouchableOpacity>
       ) : (

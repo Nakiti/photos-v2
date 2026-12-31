@@ -1,6 +1,5 @@
 import {createNativeStackNavigator} from "@react-navigation/native-stack";
 import CreateGalleryDetailsScreen from "../features/galleries/screens/CreateGalleryDetailsScreen";
-import CreateGallerySettingsScreen from "../features/galleries/screens/CreateGallerySettingsScreen";
 import AddGalleryTagsScreen from "../features/galleries/screens/AddGalleryTagsScreen";
 import ShareGalleryScreen from "../features/gallery/screens/ShareGalleryScreen";
 import DefaultHeader from "../components/DefaultHeader";
@@ -16,13 +15,6 @@ const GalleriesStack = () => {
                 component={CreateGalleryDetailsScreen}
                 options={{
                     header: () => <DefaultHeader title="Create Gallery" />
-                }}
-            />
-            <Stack.Screen
-                name="CreateGallerySettings"
-                component={CreateGallerySettingsScreen}
-                options={{
-                    header: () => <DefaultHeader title="Gallery Settings" />
                 }}
             />
             <Stack.Screen

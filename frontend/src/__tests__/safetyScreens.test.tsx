@@ -42,6 +42,7 @@ jest.mock('../hooks/useMembershipData', () => ({
   }),
   useMyMembership: () => ({ data: { role: 'ADMIN' } }),
   useDenyOrRemoveMember: () => ({ mutate: mockRemove }),
+  usePromoteMember: () => ({ mutate: jest.fn() }),
   useLeaveGallery: () => ({ mutate: jest.fn() }),
   useUpdateMyMembership: () => ({ mutate: jest.fn() }),
 }));
@@ -144,13 +145,16 @@ describe('GalleryMembersScreen', () => {
     return root;
   };
 
-  it('offers report, block and remove on another member', async () => {
+  it('offers admins management, report and block on another member', async () => {
     const root = await openMenu('bob');
-    expect(sheet.mock.calls[0]![0].options).toEqual(['Cancel', 'Report user', 'Block user', 'Remove from gallery']);
+    expect(sheet.mock.calls[0]![0].options).toEqual(['Cancel', 'Make admin', 'Remove from gallery', 'Report user', 'Block user']);
     await choose('Report user');
     expect(reportTarget(root)).toEqual({ type: 'USER', id: 'bob' });
     await choose('Remove from gallery');
-    expect(mockRemove).toHaveBeenCalledWith({ galleryId: 'g', userId: 'bob' });
+    expect(mockRemove).not.toHaveBeenCalled();
+    const confirm = alert.mock.calls.at(-1)![2].find((b: any) => b.text === 'Remove');
+    await act(async () => { confirm.onPress(); });
+    expect(mockRemove).toHaveBeenCalledWith({ galleryId: 'g', userId: 'bob' }, expect.anything());
   });
 
   it('lets you report or block the owner, but not remove them', async () => {
@@ -213,10 +217,13 @@ describe('ReportModal', () => {
 
 it('Android menus keep every action within the three-button limit', () => {
   Platform.OS = 'android';
-  const actions = ['A', 'B', 'C'].map(label => ({ label, onPress: jest.fn() }));
-  showActionMenu('t', actions);
+  const actions = ['A', 'B', 'C', 'D'].map(label => ({ label, onPress: jest.fn() }));
+  showActionMenu('t', actions.slice(0, 3));
   showActionMenu('t', actions.slice(0, 2));
-  expect(alert.mock.calls.map(c => c[2].map((b: any) => b.text))).toEqual([['A', 'B', 'C'], ['Cancel', 'A', 'B']]);
+  showActionMenu('t', actions);
+  alert.mock.calls.at(-1)![2][2].onPress();
+  expect(alert.mock.calls.map(c => c[2].map((b: any) => b.text)))
+    .toEqual([['A', 'B', 'C'], ['Cancel', 'A', 'B'], ['A', 'B', 'More…'], ['Cancel', 'C', 'D']]);
 });
 
 it('BlockedUsersScreen lists people and unblocks them', async () => {

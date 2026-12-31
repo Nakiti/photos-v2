@@ -2,7 +2,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import Ionicons from 'react-native-vector-icons/Ionicons';
 
-const GroupMembersHeader = ({groupId}: {groupId: string}) => {
+const GroupMembersHeader = ({ onAddMembers }: { onAddMembers?: () => void }) => {
     const navigation = useNavigation<any>()
 
     const handleBackPress = () => {
@@ -17,6 +17,11 @@ const GroupMembersHeader = ({groupId}: {groupId: string}) => {
                 </TouchableOpacity>
                 <Text style={styles.title}>Members</Text>
             </View>
+            {onAddMembers && (
+                <TouchableOpacity onPress={onAddMembers} style={styles.addButton} accessibilityLabel="Add members">
+                    <Ionicons name="add" size={24} color="#111" />
+                </TouchableOpacity>
+            )}
         </View>
     );
     

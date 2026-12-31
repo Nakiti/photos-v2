@@ -124,13 +124,15 @@ export const useUpdateAvatar = () => {
  * Hook to search for users with flexible filtering options.
  * 
  * @param params Search parameters (search, name, email, handle, limit, offset)
- * @param enabled Whether the query should run automatically (default: false)
+ * @param enabled Whether the query should run automatically (default: false).
+ *   Otherwise call `search`, which rejects if the request fails.
  * @returns Query result with users, pagination, and state
  */
 export const useSearchUsers = (
   params: SearchUsersRequest,
   enabled: boolean = false
 ) => {
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useState<SearchUsersRequest>(params);
 
   const query = useQuery({
@@ -148,7 +150,12 @@ export const useSearchUsers = (
    */
   const search = (newParams: SearchUsersRequest) => {
     setSearchParams(newParams);
-    return query.refetch();
+    // Not query.refetch(): that would still run with the previous parameters.
+    return queryClient.fetchQuery({
+      queryKey: ['users', 'search', newParams],
+      queryFn: () => searchUsers(newParams),
+      staleTime: 30 * 1000,
+    });
   };
 
   return {

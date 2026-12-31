@@ -2,7 +2,7 @@ import { ActionSheetIOS, Alert, Platform } from 'react-native';
 
 export type MenuAction = { label: string; onPress: () => void; destructive?: boolean };
 
-/** Shows a list of actions. At most three: Android alerts can't show more buttons. */
+/** Shows a list of actions. Android alerts fit three buttons, so further actions go behind "More…". */
 export function showActionMenu(title: string, actions: MenuAction[]) {
   if (Platform.OS === 'ios') {
     ActionSheetIOS.showActionSheetWithOptions(
@@ -16,7 +16,10 @@ export function showActionMenu(title: string, actions: MenuAction[]) {
     );
     return;
   }
-  const buttons = actions.map(a => ({ text: a.label, onPress: a.onPress }));
+  const shown = actions.length <= 3
+    ? actions
+    : [...actions.slice(0, 2), { label: 'More…', onPress: () => showActionMenu(title, actions.slice(2)) }];
+  const buttons = shown.map(a => ({ text: a.label, onPress: a.onPress }));
   Alert.alert(
     title,
     undefined,
@@ -36,3 +39,9 @@ export function confirmBlock(name: string, onConfirm: () => void) {
     ],
   );
 }
+
+export const confirmAction = (title: string, message: string, action: MenuAction) =>
+  Alert.alert(title, message, [
+    { text: 'Cancel', style: 'cancel' },
+    { text: action.label, style: action.destructive ? 'destructive' : 'default', onPress: action.onPress },
+  ]);

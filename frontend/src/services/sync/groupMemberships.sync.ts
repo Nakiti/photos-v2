@@ -7,7 +7,14 @@ import { GroupMember } from '../api/groupMemberships.service';
 /**
  * Reconcile group members with local DB for a given group.
  */
-export const syncGroupMembers = async (
+export const syncGroupMembers = (
+  database: Database,
+  groupId: string,
+  remoteMembers: GroupMember[]
+) => database.write(() => applyGroupMembers(database, groupId, remoteMembers));
+
+// Runs inside a writer: prepared records must be batched without waiting for other writers.
+const applyGroupMembers = async (
   database: Database,
   groupId: string,
   remoteMembers: GroupMember[]
@@ -102,9 +109,7 @@ export const syncGroupMembers = async (
   }
 
   if (operations.length > 0) {
-    await database.write(async () => {
-      await database.batch(...operations);
-    });
+    await database.batch(...operations);
     console.log(`✅ Synced ${operations.length} group member operations for group ${groupId}.`);
   }
 };

@@ -1,7 +1,6 @@
 import {createNativeStackNavigator} from "@react-navigation/native-stack";
 import TabNavigator from "./TabNavigator";
 import GalleryStack from "./GalleryStack";
-import SwiperNavigator from "./SwiperNavigator";
 import AuthStack from "./AuthStack";
 import { useAuth } from "../hooks/useAuth";
 import CameraStack from "./CameraStack";
