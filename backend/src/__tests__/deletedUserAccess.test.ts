@@ -18,12 +18,12 @@ vi.mock('socket.io', () => ({
 }));
 vi.mock('@socket.io/redis-adapter', () => ({ createAdapter: vi.fn() }));
 vi.mock('ioredis', () => ({ Redis: vi.fn(() => ({ duplicate: vi.fn() })) }));
-vi.mock('../../libs/redis.js', () => ({ redisConnection: {}, redis: { incr: vi.fn(), ttl: vi.fn(), expire: vi.fn() } }));
+vi.mock('../../libs/redis.js', () => ({ redisConnection: {}, redis: { eval: vi.fn() } }));
 
 import { redis } from '../../libs/redis.js';
 import { disconnectUser, initializeSocket } from '../../libs/socket.manager.js';
 import { invalidateUserCache, resolveUser } from '../middleware/auth.middleware.js';
-import { deleteAccountRateLimit } from '../middleware/authRateLimit.middleware.js';
+import { authRateLimit } from '../middleware/authRateLimit.middleware.js';
 
 const user = (id: string) => ({ id, email: `${id}@x.test` });
 
@@ -72,12 +72,11 @@ describe('access after account deletion', () => {
 });
 
 it('limits deletion attempts per user, not per IP', async () => {
-  vi.mocked(redis.incr).mockResolvedValue(6);
-  vi.mocked(redis.ttl).mockResolvedValue(60);
+  vi.mocked(redis.eval).mockResolvedValue([6, 60]);
   const res: any = { setHeader: vi.fn(), status: vi.fn(() => res), json: vi.fn() };
   const next = vi.fn();
-  await deleteAccountRateLimit({ ip: '1.1.1.1', user: { id: 'u' } } as any, res, next);
-  expect(redis.incr).toHaveBeenCalledWith('delete-account:ratelimit:u');
+  await authRateLimit('delete-account')({ ip: '1.1.1.1', user: { id: 'u' } } as any, res, next);
+  expect(redis.eval).toHaveBeenCalledWith(expect.any(String), 1, 'auth:ratelimit:delete-account:user:u', String(15 * 60));
   expect(res.status).toHaveBeenCalledWith(429);
   expect(next).not.toHaveBeenCalled();
 });

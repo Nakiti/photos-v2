@@ -10,6 +10,7 @@ import User from '../db/models/User';
 import { AxiosError } from 'axios';
 import { socket } from '../services/socketClient';
 import { registerPushToken, unregisterPushToken } from '../services/pushNotifications.service';
+import { discardPushToken } from '../services/pushToken';
 import { useDeepLinkStore } from '../stores/deepLink.store';
 import { navigateParsedLink } from './useDeepLinks';
 import { claimLocalData, recordLocalDataOwner, wipeLocalData } from '../services/localData';
@@ -127,7 +128,7 @@ export const useAuth = () => {
       // The server has already revoked the tokens and forgotten this device.
       try {
         await endLocalSession();
-        await messaging().deleteToken();
+        await discardPushToken();
       } catch (error) {
         console.error('Sign-out after account deletion failed:', error);
       }
