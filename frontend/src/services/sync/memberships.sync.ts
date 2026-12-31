@@ -18,7 +18,16 @@ interface RemoteMember {
   };
 }
 
-export const syncMembers = async (
+// Reads and writes in one writer: useMyMembership may be adding the same row, and
+// creating it twice would fail the whole batch.
+export const syncMembers = (
+  database: Database,
+  galleryId: string,
+  remoteMembers: RemoteMember[],
+  currentUserId: string,
+) => database.write(() => applyMembers(database, galleryId, remoteMembers, currentUserId));
+
+const applyMembers = async (
   database: Database,
   galleryId: string,
   remoteMembers: RemoteMember[],
@@ -109,9 +118,7 @@ export const syncMembers = async (
   }
 
   if (operations.length > 0) {
-    await database.write(async () => {
-      await database.batch(...operations);
-    });
+    await database.batch(...operations);
   }
 };
 

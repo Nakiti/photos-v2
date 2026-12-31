@@ -1,6 +1,5 @@
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import GroupScreen from "../features/groups/screens/GroupScreen";
-import GroupDetailsScreen from "../features/groups/screens/GroupDetailsScreen";
 import GroupMemberScreen from "../features/groups/screens/GroupMemberScreen";
 import GroupSettingsScreen from "../features/groups/screens/GroupSettingsScreen";
 import CreateGroupDetailsScreen from "../features/groups/screens/CreateGroupDetailsScreen";
@@ -22,13 +21,6 @@ const GroupStack = () => {
         component={GroupScreen}
         options={{
           headerShown: false,
-        }}
-      />
-      <Stack.Screen
-        name="GroupDetails"
-        component={GroupDetailsScreen}
-        options={{
-          header: () => <DefaultHeader title="Group Details" />,
         }}
       />
       <Stack.Screen
@@ -70,14 +62,14 @@ const GroupStack = () => {
         name="EditAddPermission"
         component={EditAddPermissionScreen}
         options={{
-          header: () => <DefaultHeader title="Edit Add Permission"/>
+          header: () => <DefaultHeader title="Add Members Permission"/>
         }}
       />
       <Stack.Screen
         name="EditDeletePermission"
         component={EditDeletePermissionScreen}
         options={{
-          header: () => <DefaultHeader title="Edit Add Permission"/>
+          header: () => <DefaultHeader title="Delete Permission"/>
         }}
       />
       <Stack.Screen

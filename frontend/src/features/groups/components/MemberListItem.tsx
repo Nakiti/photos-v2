@@ -1,14 +1,14 @@
 import React from 'react';
 import { View, Text, Image, StyleSheet, TouchableOpacity } from 'react-native';
+import Ionicons from 'react-native-vector-icons/Ionicons';
 
 type Props = {
   name: string;
   handle?: string;
   avatarUrl?: string;
-  role?: 'ADMIN' | 'MEMBER';
+  role?: 'OWNER' | 'ADMIN' | 'MEMBER';
   onPress?: () => void;
-  rightActionText?: string;
-  onRightActionPress?: () => void;
+  onPressMenu?: () => void;
 };
 
 const MemberListItem: React.FC<Props> = ({
@@ -17,11 +17,10 @@ const MemberListItem: React.FC<Props> = ({
   avatarUrl,
   role,
   onPress,
-  rightActionText,
-  onRightActionPress,
+  onPressMenu,
 }) => {
   return (
-    <TouchableOpacity style={styles.container} onPress={onPress} activeOpacity={0.7}>
+    <TouchableOpacity style={styles.container} onPress={onPress} activeOpacity={0.7} disabled={!onPress}>
       {avatarUrl ? (
         <Image source={{ uri: avatarUrl }} style={styles.avatar} />
       ) : (
@@ -36,9 +35,9 @@ const MemberListItem: React.FC<Props> = ({
           {!!role && <Text style={styles.role}>{role}</Text>}
         </View>
       </View>
-      {!!rightActionText && (
-        <TouchableOpacity onPress={onRightActionPress} style={styles.actionBtn}>
-          <Text style={styles.actionText}>{rightActionText}</Text>
+      {!!onPressMenu && (
+        <TouchableOpacity onPress={onPressMenu} style={styles.menuBtn} accessibilityLabel={`Options for ${name}`}>
+          <Ionicons name="ellipsis-horizontal" size={18} color="#999" />
         </TouchableOpacity>
       )}
     </TouchableOpacity>
@@ -93,16 +92,8 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#999',
   },
-  actionBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    backgroundColor: '#111',
-    borderRadius: 8,
-  },
-  actionText: {
-    color: '#fff',
-    fontSize: 12,
-    fontWeight: '600',
+  menuBtn: {
+    padding: 8,
   },
 });
 

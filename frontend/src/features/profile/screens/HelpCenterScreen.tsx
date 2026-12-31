@@ -27,8 +27,8 @@ const FAQ_ITEMS = [
     a: 'Open the gallery, tap the Members option, then tap Add Members to search for and invite people.',
   },
   {
-    q: 'Can I control who can add photos?',
-    a: 'Yes. Gallery admins can configure post permissions under the gallery settings to restrict who can upload.',
+    q: 'Can I control who can add members?',
+    a: 'Yes. The gallery owner can choose whether anyone or only admins can add members, under Permissions in the gallery details. Every member can add photos.',
   },
   {
     q: 'How do I sync photos across devices?',

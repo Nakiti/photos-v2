@@ -1,11 +1,10 @@
 import {createNativeStackNavigator} from "@react-navigation/native-stack";
 import GalleryScreen from "../features/gallery/screens/GalleryScreen";
 import GalleryDetailsScreen from "../features/gallery/screens/GalleryDetailsScreen";
-import GalleryPermissionScreen from "../features/gallery/screens/GalleryPermissionScreen";
 import GalleryMembersScreen from "../features/gallery/screens/GalleryMembersScreen";
+import AddGalleryMembersScreen from "../features/gallery/screens/AddGalleryMembersScreen";
 import SingleImageScreen from "../features/gallery/screens/SingleImageScreen";
 import EditGalleryDetailsScreen from "../features/gallery/screens/GallerySettings/EditGalleryDetailsScreen";
-import EditPermissionScreen from "../features/gallery/screens/GallerySettings/EditPermissionScreen";
 import EditAddMembersPermissionScreen from "../features/gallery/screens/GallerySettings/EditAddMembersPermissionScreen";
 import EditDeletePermissionScreen from "../features/gallery/screens/GallerySettings/EditDeletePermissionScreen";
 import ChangeOwnerScreen from "../features/gallery/screens/GallerySettings/ChangeOwnerScreen";
@@ -36,13 +35,20 @@ const GalleryStack = () => {
                     header: () => <DefaultHeader title="Details"/>
                 }}
             />
-            <Stack.Screen name="GalleryPermission" component={GalleryPermissionScreen} />
             <Stack.Screen 
                 name="GalleryMembers" 
                 component={GalleryMembersScreen} 
                 options={{
                     headerShown: true,
                     header: () => <DefaultHeader title="Members"/>
+                }}
+            />
+            <Stack.Screen 
+                name="AddGalleryMembers" 
+                component={AddGalleryMembersScreen} 
+                options={{
+                    headerShown: true,
+                    header: () => <DefaultHeader title="Add Members"/>
                 }}
             />
             <Stack.Screen name="SingleImage" component={SingleImageScreen} />
@@ -62,12 +68,6 @@ const GalleryStack = () => {
                     header: () => <DefaultHeader title="Edit Details"/>
                 }}
             /> 
-            <Stack.Screen name="EditPermission" component={EditPermissionScreen as any}
-                options={{
-                    headerShown: true,
-                    header: () => <DefaultHeader title="Permission"/>
-                }}
-            />
             <Stack.Screen name="EditAddMembersPermission" component={EditAddMembersPermissionScreen as any}
                 options={{
                     headerShown: true,
