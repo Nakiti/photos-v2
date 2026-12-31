@@ -1,4 +1,3 @@
-import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { randomBytes, randomInt, createHash, createHmac, timingSafeEqual } from 'crypto';
@@ -8,10 +7,10 @@ import { sendPasswordResetEmail } from '../../../libs/email.js';
 import { hashEmail } from '../../../libs/emailHash.js';
 import { createLogger } from '../../../libs/logger.js';
 import { toMediaUrl } from '../../../libs/media.js';
+import { prisma } from '../../../libs/prisma.js';
 
 const log = createLogger('auth');
 
-const prisma = new PrismaClient();
 const SALT_ROUNDS = 10;
 // Compared against when an email isn't registered, so login takes as long either way
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync(randomBytes(32).toString('hex'), SALT_ROUNDS);

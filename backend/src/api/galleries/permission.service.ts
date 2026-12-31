@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../../../libs/prisma.js';
 
 const roleLevels = {
     MEMBER: 1,
@@ -8,8 +8,6 @@ const roleLevels = {
 type UserRole = 'MEMBER' | 'ADMIN';
 type PermissionLevel = 'MEMBER' | 'ADMIN';
 type PermissionType = 'editPermission' | 'addPermission' | 'deletePermission';
-
-const prisma = new PrismaClient();
 
 /**
  * Checks if a user's role meets a required permission level.

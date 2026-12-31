@@ -1,5 +1,5 @@
 // src/api/users/user.service.ts
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../../../libs/prisma.js';
 import config from '../../../config/config.js';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { buildMediaUrl, toMediaUrl } from '../../../libs/media.js';
@@ -9,8 +9,6 @@ import { v4 as uuidv4 } from 'uuid';
 import { s3Client as s3 } from '../../../libs/s3.js';
 import { getBlockedUserIds } from './blocks/blocks.service.js';
 
-
-const prisma = new PrismaClient();
 
 /**
  * Fetch the current user's profile by id using a safe select (no password).

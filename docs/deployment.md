@@ -38,7 +38,7 @@ if `NODE_ENV` or `JWT_SECRET` are missing (see `config/config.ts`).
 |----------|----------|-------|
 | `NODE_ENV` | ✅ | `production` / `development` / `test`. App throws if unset. |
 | `JWT_SECRET` | ✅ | Strong random secret. App throws if unset. **Do not** reuse the dev value. |
-| `DATABASE_URL` | ✅ | `mysql://user:pass@host:3306/db` |
+| `DATABASE_URL` | ✅ | `mysql://user:pass@host:3306/db`. Each server process opens up to `2 × CPUs + 1` connections; add `?connection_limit=N` to change that. Keep the total below the database's `max_connections` |
 | `REDIS_URL` | prod-preferred | Single connection string, e.g. `rediss://default:pass@host:6380`. Use the `rediss://` scheme for TLS. Takes precedence over the discrete vars below — the normal way to wire a managed Redis (ElastiCache/Upstash/Redis Cloud). |
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_USERNAME` / `REDIS_PASSWORD` / `REDIS_TLS` | ✅ (prod, if no `REDIS_URL`) | Discrete fallback. Host/port default to `127.0.0.1:6379`; `REDIS_TLS=true` enables TLS. Good for local dev. |
 | `ALLOWED_ORIGINS` | ✅ (prod) | Comma-separated CORS allowlist. Defaults to `*` if unset — **set it in production**. |

@@ -1,5 +1,6 @@
 // src/api/galleries/galleries.service.ts
-import { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { prisma } from '../../../libs/prisma.js';
 import { randomUUID } from 'crypto';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { buildMediaUrl, toMediaUrl } from '../../../libs/media.js';
@@ -11,8 +12,6 @@ import { broadcastGalleryUpdated } from '../../../libs/socket.manager.js';
 import { s3Client as s3 } from '../../../libs/s3.js';
 import { withGalleryLock } from '../../../libs/galleryLock.js';
 import { ownedImageKey, photoFileKeys, queueStoredFileDeletion } from '../../../libs/storedFiles.js';
-
-const prisma = new PrismaClient();
 
 /**
  * Create a new gallery owned by the given user.
