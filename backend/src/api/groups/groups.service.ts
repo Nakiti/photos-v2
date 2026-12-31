@@ -1,4 +1,3 @@
-import { PrismaClient } from '@prisma/client';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { buildMediaUrl, toMediaUrl } from '../../../libs/media.js';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -6,8 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import config from '../../../config/config.js';
 import { s3Client as s3 } from '../../../libs/s3.js';
 import { ownedImageKey, queueStoredFileDeletion } from '../../../libs/storedFiles.js';
-
-const prisma = new PrismaClient();
+import { prisma } from '../../../libs/prisma.js';
 
 
 

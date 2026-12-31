@@ -1,9 +1,7 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../../../../libs/prisma.js';
 import { DeleteObjectsCommand } from '@aws-sdk/client-s3';
 import config from '../../../../config/config.js';
 import { s3Client } from '../../../../libs/s3.js';
-
-const prisma = new PrismaClient();
 
 /**
  * Permanently deletes the stored files of a soft-deleted photo.

@@ -2,7 +2,7 @@
 import "./instrument.js";
 import * as Sentry from "@sentry/node";
 import http from "http";
-import { PrismaClient } from "@prisma/client";
+import { prisma } from './libs/prisma.js';
 import httpServer from "./server.js";
 import { worker } from "./src/workers/photo.worker.js";
 import { photoQueue } from "./libs/queue.js";
@@ -10,8 +10,6 @@ import { closeSocket } from "./libs/socket.manager.js";
 import { redis } from "./libs/redis.js";
 import { logger } from "./libs/logger.js";
 import { checkEmailConfig } from "./libs/email.js";
-
-const prisma = new PrismaClient();
 
 const server = httpServer
 

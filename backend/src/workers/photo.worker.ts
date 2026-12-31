@@ -1,6 +1,6 @@
 import { Worker } from 'bullmq';
 import * as Sentry from '@sentry/node';
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../../libs/prisma.js';
 import { redisConnection, redis } from '../../libs/redis.js';
 import { sendPushNotifications, createNotificationRecord, takeBufferedUploads } from '../api/notifications/notifications.service.js';
 import { deletePhotoFiles, deleteStoredFiles } from '../api/galleries/photos/photoFiles.service.js';
@@ -9,7 +9,6 @@ import { createLogger } from '../../libs/logger.js';
 
 const log = createLogger('worker');
 
-const prisma = new PrismaClient();
 const MEMBER_BATCH_SIZE = 100;
 
 type MemberWithDevices = {

@@ -2,10 +2,8 @@
 
 import passport from 'passport';
 import { Strategy as JwtStrategy, ExtractJwt } from 'passport-jwt';
-import { PrismaClient } from '@prisma/client';
 import config from '../../config/config.js';
-
-const prisma = new PrismaClient();
+import { prisma } from '../../libs/prisma.js';
 
 type CachedUser = { id: string; email: string };
 
