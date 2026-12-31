@@ -151,6 +151,12 @@ const ProfileScreen = () => {
               isDestructive
               hasChevron={false}
               onPress={handleSignOut}
+            />
+            <SettingsRow
+              label="Delete Account"
+              isDestructive
+              hasChevron={false}
+              onPress={() => navigation.navigate('ProfileFlow', { screen: 'DeleteAccount' })}
               isLast
             />
           </View>

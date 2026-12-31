@@ -649,8 +649,9 @@ export async function likePhoto(userId: string, galleryId: string, photoId: stri
 
   const likeCount = await prisma.photoLike.count({ where: { photoId } });
 
-  // Notify the photo uploader (not if they liked their own photo, or had already liked it)
-  if (newLikes > 0 && photo.uploaderId !== userId) {
+  // Notify the photo uploader (not if they liked their own photo, had already liked it,
+  // or deleted their account)
+  if (newLikes > 0 && photo.uploaderId && photo.uploaderId !== userId) {
     const liker = await prisma.user.findUnique({
       where: { id: userId },
       select: { name: true, handle: true },
