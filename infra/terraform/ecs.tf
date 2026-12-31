@@ -6,7 +6,7 @@ locals {
   container_name = "${var.project}-backend"
 
   # Non-secret environment. Secrets are injected separately (see below).
-  container_environment = [
+  container_environment = concat([
     { name = "NODE_ENV", value = "production" },
     { name = "PORT", value = "4000" },
     { name = "LOG_LEVEL", value = var.log_level },
@@ -15,9 +15,34 @@ locals {
     { name = "AWS_REGION", value = var.aws_region },
     { name = "AWS_S3_BUCKET", value = var.s3_bucket_name },
     { name = "CLOUDFRONT_BASE_URL", value = var.cloudfront_base_url },
+    { name = "IOS_TEAM_ID", value = var.ios_team_id },
+    { name = "IOS_BUNDLE_ID", value = var.ios_bundle_id },
+    { name = "ANDROID_PACKAGE", value = var.android_package },
+    { name = "ANDROID_SHA256_CERT", value = join(",", var.android_sha256_certs) },
     # NOTE: AWS_ACCESS_KEY_ID / SECRET are intentionally absent — the app uses
     # the ECS task role for S3 (see libs/s3.ts).
-  ]
+    ], var.smtp_host == "" ? [] : [
+    # EMAIL_SMTP_USER / EMAIL_SMTP_PASS come from Secrets Manager (secrets.tf).
+    { name = "EMAIL_SMTP_HOST", value = var.smtp_host },
+    { name = "EMAIL_SMTP_PORT", value = tostring(var.smtp_port) },
+    { name = "EMAIL_SMTP_SECURE", value = tostring(var.smtp_secure) },
+    { name = "EMAIL_FROM", value = var.email_from },
+  ])
+}
+
+# Warn (without blocking) about production features that would silently not work.
+check "production_email" {
+  assert {
+    condition     = var.environment != "production" || var.smtp_host != ""
+    error_message = "smtp_host is empty: password reset emails cannot be delivered."
+  }
+}
+
+check "production_deep_links" {
+  assert {
+    condition     = var.environment != "production" || (var.ios_team_id != "" && length(var.android_sha256_certs) > 0)
+    error_message = "ios_team_id or android_sha256_certs is empty: invite links will open the browser instead of the app on that platform."
+  }
 }
 
 resource "aws_ecs_task_definition" "backend" {
@@ -59,6 +84,17 @@ resource "aws_ecs_task_definition" "backend" {
       }
     }
   ])
+
+  lifecycle {
+    precondition {
+      condition     = var.smtp_host == "" || var.email_from != ""
+      error_message = "email_from must be set when smtp_host is set."
+    }
+    precondition {
+      condition     = (var.smtp_user == "") == (var.smtp_pass == "")
+      error_message = "smtp_user and smtp_pass must be set together."
+    }
+  }
 }
 
 resource "aws_ecs_service" "backend" {

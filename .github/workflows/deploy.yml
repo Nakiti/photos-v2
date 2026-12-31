@@ -13,6 +13,9 @@ name: Deploy backend
 #     ECS_SERVICE      e.g. focal-beta-backend
 #     ECS_TASK_FAMILY  e.g. focal-beta-backend
 #     CONTAINER_NAME   e.g. focal-backend
+#
+# With none of these set the deploy is skipped with a notice. With only some of
+# them set the run fails and lists what is missing.
 
 on:
   workflow_dispatch:
@@ -30,11 +33,51 @@ permissions:
   contents: read
 
 jobs:
-  deploy:
-    name: Build, migrate, deploy
+  # Secrets can't be read in a job-level `if`, so check them in a step and pass
+  # the answer on as an output.
+  preflight:
+    name: Check deploy configuration
     runs-on: ubuntu-latest
+    permissions: {}
     # Only deploy when the triggering CI run succeeded (dispatch has no upstream run).
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    outputs:
+      configured: ${{ steps.check.outputs.configured }}
+    steps:
+      - name: Check deploy configuration
+        id: check
+        env:
+          AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+          ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
+          ECS_SERVICE: ${{ vars.ECS_SERVICE }}
+          ECS_TASK_FAMILY: ${{ vars.ECS_TASK_FAMILY }}
+          CONTAINER_NAME: ${{ vars.CONTAINER_NAME }}
+        run: |
+          missing=()
+          total=0
+          for name in AWS_DEPLOY_ROLE_ARN AWS_REGION ECR_REPOSITORY ECS_CLUSTER ECS_SERVICE ECS_TASK_FAMILY CONTAINER_NAME; do
+            total=$((total + 1))
+            if [ -z "${!name}" ]; then missing+=("$name"); fi
+          done
+
+          if [ "${#missing[@]}" -eq 0 ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          elif [ "${#missing[@]}" -eq "$total" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Deploy skipped::AWS deployment is not configured for this repository, so nothing was deployed. See docs/deployment.md section 7."
+            echo "Deploy skipped: AWS deployment is not configured. See docs/deployment.md section 7." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error title=Deploy configuration incomplete::Missing: ${missing[*]}. See docs/deployment.md section 7."
+            exit 1
+          fi
+
+  deploy:
+    name: Build, migrate, deploy
+    needs: preflight
+    if: ${{ needs.preflight.outputs.configured == 'true' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
