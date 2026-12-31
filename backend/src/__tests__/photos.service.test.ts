@@ -82,9 +82,10 @@ vi.mock('../api/notifications/notifications.service.js', () => ({
 }));
 
 vi.mock('@aws-sdk/client-s3', () => ({
-  S3Client: vi.fn(() => ({ send: vi.fn().mockResolvedValue({}) })),
+  S3Client: vi.fn(() => ({ send: vi.fn().mockResolvedValue({ ContentLength: 1000 }) })),
   PutObjectCommand: vi.fn(),
   DeleteObjectsCommand: vi.fn(),
+  HeadObjectCommand: vi.fn(),
 }));
 
 vi.mock('@aws-sdk/s3-request-presigner', () => ({
@@ -102,14 +103,19 @@ const mockRedis = redis as any;
 const mockCheckAndRecord = vi.mocked(checkAndRecordUpload);
 const mockBroadcastNewPhoto = vi.mocked(broadcastNewPhoto);
 
+const FILE = '11111111-1111-4111-8111-111111111111.jpg';
+const KEY = `photos/gallery-1/user-1/${FILE}`;
+const THUMB = `thumbnails/gallery-1/user-1/${FILE}`;
+
 const photoSelect = {
   id: 'photo-1',
   galleryId: 'gallery-1',
   uploaderId: 'user-1',
-  s3Key: 'photos/gallery-1/abc.jpg',
+  s3Key: KEY,
   s3Url: 'https://cdn.test.com/photos/gallery-1/abc.jpg',
   thumbnailUrl: null,
-  thumbnailKey: null,
+  thumbnailKey: THUMB,
+  deletedAt: null,
   visible: 'VISIBLE',
   createdAt: new Date('2024-01-01'),
 };
@@ -128,8 +134,7 @@ describe('confirmUploadedPhoto', () => {
     mockDb.photo.findUnique.mockResolvedValue(photoSelect);
 
     const result = await confirmUploadedPhoto(
-      'user-1', 'gallery-1', 'photos/gallery-1/abc.jpg',
-      '', '', undefined, [], undefined,
+      'user-1', 'gallery-1', KEY, THUMB, [], undefined,
     );
 
     expect(result.id).toBe('photo-1');
@@ -143,15 +148,13 @@ describe('confirmUploadedPhoto', () => {
 
     await expect(
       confirmUploadedPhoto(
-        'user-1', 'gallery-1', 'photos/gallery-1/new.jpg',
-        '', '', undefined, [], undefined,
+        'user-1', 'gallery-1', KEY, THUMB, [], undefined,
       )
     ).rejects.toThrow(RateLimitError);
 
     await expect(
       confirmUploadedPhoto(
-        'user-1', 'gallery-1', 'photos/gallery-1/new.jpg',
-        '', '', undefined, [], undefined,
+        'user-1', 'gallery-1', KEY, THUMB, [], undefined,
       )
     ).rejects.toThrow('Upload rate limit exceeded');
   });
@@ -162,7 +165,7 @@ describe('confirmUploadedPhoto', () => {
 
     let caughtError: RateLimitError | undefined;
     try {
-      await confirmUploadedPhoto('user-1', 'gallery-1', 'photos/new.jpg', '', '', undefined, []);
+      await confirmUploadedPhoto('user-1', 'gallery-1', KEY, THUMB, []);
     } catch (e) {
       caughtError = e as RateLimitError;
     }
@@ -182,8 +185,7 @@ describe('confirmUploadedPhoto', () => {
     mockDb.gallery.findUnique.mockResolvedValue({ name: 'My Gallery' });
 
     const result = await confirmUploadedPhoto(
-      'user-1', 'gallery-1', 'photos/gallery-1/abc.jpg',
-      '', '', undefined, [], undefined,
+      'user-1', 'gallery-1', KEY, THUMB, [], undefined,
     );
 
     expect(result.id).toBe('photo-1');
@@ -205,8 +207,7 @@ describe('confirmUploadedPhoto', () => {
     mockDb.$transaction.mockRejectedValueOnce(p2002Error);
 
     const result = await confirmUploadedPhoto(
-      'user-1', 'gallery-1', 'photos/gallery-1/abc.jpg',
-      '', '', undefined, [], undefined,
+      'user-1', 'gallery-1', KEY, THUMB, [], undefined,
     );
 
     expect(result.id).toBe('photo-1');
@@ -224,8 +225,7 @@ describe('confirmUploadedPhoto', () => {
     mockDb.gallery.findUnique.mockResolvedValue({ name: 'Gallery' });
 
     await confirmUploadedPhoto(
-      'user-1', 'gallery-1', 'photos/gallery-1/abc.jpg',
-      '', '', undefined, ['tag-1', 'tag-2', 'nonexistent-tag'],
+      'user-1', 'gallery-1', KEY, THUMB, ['tag-1', 'tag-2', 'nonexistent-tag'],
     );
 
     // Should only create tags for the 2 valid tags returned by the DB query

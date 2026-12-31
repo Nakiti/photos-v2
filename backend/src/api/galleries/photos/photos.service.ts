@@ -4,13 +4,14 @@ import { broadcastNewPhoto, broadcastPhotoDeleted, broadcastPhotoUpdated } from 
 import { photoQueue } from '../../../../libs/queue.js';
 import {v4 as uuidv4} from "uuid"
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { PutObjectCommand, DeleteObjectsCommand } from '@aws-sdk/client-s3';
+import { PutObjectCommand, DeleteObjectsCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { s3Client as s3ClientV3 } from '../../../../libs/s3.js';
 import { buildMediaUrl } from '../../../../libs/media.js';
 import { smartThrottleNewPhoto, createNotificationRecord, sendPushNotifications } from '../../notifications/notifications.service.js';
 import { checkAndRecordUpload } from '../../../../libs/rateLimiter.js';
 import { redis } from '../../../../libs/redis.js';
 import { createLogger } from '../../../../libs/logger.js';
+import { MAX_FILE_SIZE_BYTES } from './photos.validation.js';
 
 const log = createLogger('photos');
 
@@ -23,6 +24,18 @@ export class RateLimitError extends Error {
     this.name = 'RateLimitError';
     this.limit = limit;
     this.currentCount = currentCount;
+  }
+}
+
+/** A confirm request that can't succeed as sent. The controller maps it to `status` + `code`. */
+export class UploadError extends Error {
+  readonly status: number;
+  readonly code: string;
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = 'UploadError';
+    this.status = status;
+    this.code = code;
   }
 }
 
@@ -126,12 +139,42 @@ export async function getDeletedPhotoIdsSince(galleryId: string, since: string) 
   return photos.map((p) => p.id);
 }
 
+const PRESIGN_URL_TTL_SECONDS = 900; // 15 minutes
+// Kept well below the URL lifetime so a cached URL always has 10+ minutes left.
+const PRESIGN_CACHE_TTL_SECONDS = 300;
+
+const UUID_PATTERN = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const FILE_NAME_REGEX = new RegExp(`^${UUID_PATTERN}\\.jpg$`);
+
+/** Object keys carry the gallery and uploader, so confirm can check ownership from the key alone. */
+function buildUploadKeys(galleryId: string, userId: string, fileName: string) {
+  return {
+    s3Key: `photos/${galleryId}/${userId}/${fileName}`,
+    thumbnailKey: `thumbnails/${galleryId}/${userId}/${fileName}`,
+  };
+}
+
+/** Throws unless both keys are a matching pair issued to this user for this gallery. */
+function assertOwnUploadKeys(galleryId: string, userId: string, s3Key: string, thumbnailKey: string) {
+  const fileName = s3Key.slice(s3Key.lastIndexOf('/') + 1);
+  const expected = buildUploadKeys(galleryId, userId, fileName);
+  if (!FILE_NAME_REGEX.test(fileName) || s3Key !== expected.s3Key || thumbnailKey !== expected.thumbnailKey) {
+    throw new UploadError(400, 'INVALID_UPLOAD_KEY', 'Upload keys were not issued for this user and gallery');
+  }
+}
+
 export const createPresignedUploadUrls = async (galleryId: string, contentType: string, userId: string, clientId?: string) => {
   log.info({ galleryId, userId, clientId: clientId ?? 'none' }, 'presign requested');
 
-  // Return cached response for same clientId to deduplicate rapid duplicate requests
-  if (clientId) {
-    const cacheKey = `presign:${clientId}`;
+  const membership = await prisma.membership.findFirst({
+    where: { galleryId, userId },
+  });
+  if (!membership) throw new Error('Forbidden');
+
+  // Return cached response for same clientId to deduplicate rapid duplicate requests.
+  // Scoped to the user and gallery: clientId is visible to other gallery members.
+  const cacheKey = clientId ? `presign:v2:${userId}:${galleryId}:${clientId}` : null;
+  if (cacheKey) {
     const cached = await redis.get(cacheKey);
     if (cached) {
       log.info({ clientId }, 'presign cache hit');
@@ -139,18 +182,11 @@ export const createPresignedUploadUrls = async (galleryId: string, contentType: 
     }
   }
 
-  const membership = await prisma.membership.findFirst({
-    where: { galleryId, userId },
-  });
-  if (!membership) throw new Error('Forbidden');
-
-  const fileId = uuidv4();
-  const expiresIn = 900; // 15 minutes
+  const expiresIn = PRESIGN_URL_TTL_SECONDS;
 
   // Always store as JPEG regardless of what the client sends.
   // The server enforces the content type so a client cannot influence what S3 accepts.
-  const s3KeyFull = `photos/${galleryId}/${fileId}.jpg`;
-  const s3KeyThumb = `thumbnails/${galleryId}/${fileId}.jpg`;
+  const { s3Key: s3KeyFull, thumbnailKey: s3KeyThumb } = buildUploadKeys(galleryId, userId, `${uuidv4()}.jpg`);
 
   const commandFull = new PutObjectCommand({
     Bucket: config.aws.s3Bucket,
@@ -175,8 +211,8 @@ export const createPresignedUploadUrls = async (galleryId: string, contentType: 
   const result = buildPresignResult(presignedUrlFull, s3KeyFull, finalUrlFull, presignedUrlThumb, s3KeyThumb, finalUrlThumb);
   log.info({ s3KeyFull, s3KeyThumb }, 'presign generated');
 
-  if (clientId) {
-    await redis.set(`presign:${clientId}`, JSON.stringify(result), 'EX', expiresIn);
+  if (cacheKey) {
+    await redis.set(cacheKey, JSON.stringify(result), 'EX', PRESIGN_CACHE_TTL_SECONDS);
   }
 
   return result;
@@ -213,35 +249,104 @@ function deleteS3ObjectsSilently(s3Key: string, thumbnailKey: string | null) {
   })).catch(() => {});
 }
 
+const EXISTING_PHOTO_SELECT = { ...PHOTO_SELECT, deletedAt: true } as const;
+
+/** True if this user's upload with this clientId already became a photo in the gallery. */
+export async function isUploadConfirmed(uploaderId: string, galleryId: string, clientId: string): Promise<boolean> {
+  const photo = await prisma.photo.findUnique({
+    where: { uploaderId_clientId: { uploaderId, clientId } },
+    select: { galleryId: true },
+  });
+  return photo?.galleryId === galleryId;
+}
+
+/**
+ * Finds the photo an earlier confirm of this upload created, by s3Key or by clientId
+ * (a retry after the presign cache expires has new keys but the same clientId).
+ * Assumes the keys passed assertOwnUploadKeys. Returns null if there is none.
+ */
+async function findConfirmedPhoto(
+  uploaderId: string,
+  galleryId: string,
+  s3Key: string,
+  thumbnailKey: string,
+  clientId?: string,
+) {
+  const photo =
+    (await prisma.photo.findUnique({ where: { s3Key }, select: EXISTING_PHOTO_SELECT })) ??
+    (clientId
+      ? await prisma.photo.findUnique({
+          where: { uploaderId_clientId: { uploaderId, clientId } },
+          select: EXISTING_PHOTO_SELECT,
+        })
+      : null);
+  if (!photo) return null;
+
+  if (photo.uploaderId !== uploaderId || photo.galleryId !== galleryId) {
+    throw new UploadError(409, 'UPLOAD_CONFLICT', 'This upload was already used for another photo');
+  }
+
+  // The objects just uploaded are redundant unless they are the ones a live photo uses.
+  if (photo.deletedAt !== null || photo.s3Key !== s3Key) deleteS3ObjectsSilently(s3Key, thumbnailKey);
+
+  if (photo.deletedAt !== null) {
+    throw new UploadError(410, 'PHOTO_DELETED', 'This photo was already uploaded and then deleted');
+  }
+  const { deletedAt: _deletedAt, ...rest } = photo;
+  return rest;
+}
+
+/** Size of an object in bytes, or null if it doesn't exist. */
+async function getObjectSize(key: string): Promise<number | null> {
+  try {
+    const head = await s3ClientV3.send(new HeadObjectCommand({ Bucket: config.aws.s3Bucket!, Key: key }));
+    return head.ContentLength ?? 0;
+  } catch (err: any) {
+    if (err?.name === 'NotFound' || err?.$metadata?.httpStatusCode === 404) return null;
+    throw err;
+  }
+}
+
+/** Throws unless both objects are in S3, non-empty and within the size limit. */
+async function assertObjectsUploaded(s3Key: string, thumbnailKey: string) {
+  const [fullSize, thumbSize] = await Promise.all([getObjectSize(s3Key), getObjectSize(thumbnailKey)]);
+  if (!fullSize || !thumbSize) {
+    throw new UploadError(409, 'UPLOAD_NOT_FOUND', 'The photo has not finished uploading');
+  }
+  if (fullSize > MAX_FILE_SIZE_BYTES || thumbSize > MAX_FILE_SIZE_BYTES) {
+    deleteS3ObjectsSilently(s3Key, thumbnailKey);
+    throw new UploadError(413, 'UPLOAD_TOO_LARGE', 'File size must be under 50 MB');
+  }
+}
+
 /**
  * Creates a photo and optionally applies tags in a single transaction.
- * - Idempotent: returns the existing record if s3Key was already confirmed.
+ * - Only accepts keys issued to this user for this gallery; URLs are derived from them.
+ * - Idempotent: returns the existing record if this s3Key or clientId was already confirmed.
+ * - Verifies both objects exist in S3 before saving anything.
  * - Atomic rate limit: check and record in a single Redis operation (no TOCTOU).
- * - S3 cleanup: deletes orphaned objects if the DB transaction fails.
+ * - S3 cleanup: deletes orphaned objects if the DB transaction definitely failed.
  */
 export async function confirmUploadedPhoto(
   uploaderId: string,
   galleryId: string,
   s3Key: string,
-  thumbnailUrl: string,
   thumbnailKey: string,
-  s3Url?: string,
   tagIds?: string[],
   clientId?: string,
 ) {
   log.info({ galleryId, uploaderId, s3Key, clientId: clientId ?? 'none' }, 'confirm upload start');
 
-  const resolvedS3Url = s3Url ?? buildMediaUrl(s3Key);
+  assertOwnUploadKeys(galleryId, uploaderId, s3Key, thumbnailKey);
 
-  // 1. Idempotency: if this s3Key was already confirmed, return the existing record.
-  const existing = await prisma.photo.findUnique({
-    where: { s3Key },
-    select: PHOTO_SELECT,
-  });
+  // 1. Idempotency: if this upload was already confirmed, return the existing record.
+  const existing = await findConfirmedPhoto(uploaderId, galleryId, s3Key, thumbnailKey, clientId);
   if (existing) {
     log.info({ s3Key, photoId: existing.id }, 'confirm idempotent hit');
     return withCloudFrontUrls(existing);
   }
+
+  await assertObjectsUploaded(s3Key, thumbnailKey);
 
   // 2. Atomic rate limit: check and record in one Redis operation.
   const rateCheck = await checkAndRecordUpload(uploaderId, galleryId);
@@ -261,9 +366,10 @@ export async function confirmUploadedPhoto(
           galleryId,
           uploaderId,
           s3Key,
-          s3Url: resolvedS3Url,
-          thumbnailUrl: thumbnailUrl ?? null,
-          thumbnailKey: thumbnailKey ?? null,
+          s3Url: buildMediaUrl(s3Key),
+          thumbnailUrl: buildMediaUrl(thumbnailKey),
+          thumbnailKey,
+          clientId: clientId ?? null,
           visible: 'VISIBLE' as any,
         },
         select: PHOTO_SELECT,
@@ -294,18 +400,27 @@ export async function confirmUploadedPhoto(
       return photo;
     });
   } catch (err: any) {
-    // Narrow race: another concurrent confirm with same s3Key beat us between step 1 and 3.
-    if (err?.code === 'P2002') {
-      const raceWinner = await prisma.photo.findUnique({
-        where: { s3Key },
-        select: PHOTO_SELECT,
-      });
-      if (raceWinner) return withCloudFrontUrls(raceWinner);
+    // The row may exist anyway: a concurrent confirm beat us (P2002), or the commit went
+    // through but its response was lost. If this lookup fails too, the outcome is unknown,
+    // so keep the objects rather than risk deleting a saved photo's files.
+    let saved: Awaited<ReturnType<typeof findConfirmedPhoto>>;
+    try {
+      saved = await findConfirmedPhoto(uploaderId, galleryId, s3Key, thumbnailKey, clientId);
+    } catch (lookupErr) {
+      if (lookupErr instanceof UploadError) throw lookupErr;
+      log.error({ err: lookupErr, s3Key }, 'could not verify failed confirm, keeping S3 objects');
+      throw err;
     }
 
-    // Transaction failed for other reasons: clean up the orphaned S3 objects.
-    deleteS3ObjectsSilently(s3Key, thumbnailKey);
-    throw err;
+    if (!saved) {
+      // Definitely not saved: clean up the orphaned S3 objects.
+      deleteS3ObjectsSilently(s3Key, thumbnailKey);
+      throw err;
+    }
+    // Lost to a concurrent confirm, which does its own broadcast.
+    if (err?.code === 'P2002') return withCloudFrontUrls(saved);
+    // Our own commit succeeded: carry on to the broadcast.
+    created = saved;
   }
 
   log.info({ photoId: created!.id, galleryId }, 'photo confirmed');
