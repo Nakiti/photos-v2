@@ -31,9 +31,17 @@ const CreateGalleryDetailsScreen = () => {
     if (!name.trim()) return;
     try {
       const newGallery = await createGallery({
-        galleryData: { name: name.trim(), type: 'GROUP', communityId: groupId || undefined },
+        galleryData: {
+          name: name.trim(),
+          description: description.trim() || undefined,
+          type: 'GROUP',
+          communityId: groupId || undefined,
+        },
         imageUri: imageUri ?? null,
       });
+      if (newGallery.iconUploadFailed) {
+        Alert.alert('Gallery created', "The cover photo couldn't be uploaded. You can add it from the gallery's details.");
+      }
       navigation.navigate("ShareGallery", {
         galleryId: newGallery.id,
         fromCreateFlow: true,
@@ -100,6 +108,7 @@ const CreateGalleryDetailsScreen = () => {
                 placeholder="What's this gallery about? (Optional)"
                 placeholderTextColor="#CCCCCC"
                 multiline
+                maxLength={500}
                 value={description}
                 onChangeText={setDescription}
                 textAlignVertical="top"

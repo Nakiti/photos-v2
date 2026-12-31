@@ -3,6 +3,7 @@
 export interface Gallery {
     id: string;
     name: string;
+    description?: string | null;
     ownerId: string;
     iconUrl?: string;
     type: 'GROUP';

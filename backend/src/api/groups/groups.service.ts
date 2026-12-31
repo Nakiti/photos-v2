@@ -208,9 +208,9 @@ export async function deleteGroup(ownerId: string, groupId: string) {
 export async function generateIconPresignedUrl(
 	userId: string,
 	groupId: string,
-	contentType = 'image/jpeg',
-	fileExtension = '.jpg',
+	contentType: 'image/jpeg' | 'image/png' = 'image/jpeg',
 ) {
+	const fileExtension = contentType === 'image/png' ? '.png' : '.jpg';
 	// Only owner can change icon
 	const group = await prisma.community.findUnique({ where: { id: groupId }, select: { ownerId: true } });
 	if (!group) throw new Error('Not found');
