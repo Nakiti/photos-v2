@@ -6,13 +6,13 @@
 # script); there is no compile-to-dist step. `npm run build`
 # (prisma generate + typecheck) is the build-time gate, enforced in CI.
 #
-# Runtime deps include `tsx`, `sharp`, `@prisma/client` AND the `prisma` CLI,
+# Runtime deps include `tsx`, `@prisma/client` AND the `prisma` CLI,
 # so this same image can both serve traffic (`npm start`) and apply migrations
 # (`npm run migrate:deploy`) as a separate release step.
 
 FROM node:22-bookworm-slim
 
-# Prisma's query engine needs OpenSSL. sharp ships prebuilt linux binaries via npm.
+# Prisma's query engine needs OpenSSL.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
