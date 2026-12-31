@@ -95,13 +95,6 @@ export const syncGroupDetails = async (
 ) => {
   const groupsCollection = database.collections.get<Group>('communities');
 
-  let local: Group | null = null;
-  try {
-    local = await groupsCollection.find(remoteGroup.id);
-  } catch {
-    local = null;
-  }
-
   const mapRemoteToLocal = (record: Group) => {
     record.name = remoteGroup.name;
     record.description = remoteGroup.description ?? undefined;
@@ -119,15 +112,17 @@ export const syncGroupDetails = async (
     }
   };
 
-  const op = local
-    ? local.prepareUpdate(mapRemoteToLocal)
-    : groupsCollection.prepareCreate(record => {
-        record._raw.id = remoteGroup.id;
-        mapRemoteToLocal(record);
-      });
-
+  // Prepared inside the writer: a prepared record must be batched without waiting for other writers.
   await database.write(async () => {
-    await database.batch(op);
+    const local = await groupsCollection.find(remoteGroup.id).catch(() => null);
+    await database.batch(
+      local
+        ? local.prepareUpdate(mapRemoteToLocal)
+        : groupsCollection.prepareCreate(record => {
+            record._raw.id = remoteGroup.id;
+            mapRemoteToLocal(record);
+          })
+    );
   });
   console.log(`✅ Synced details for group ${remoteGroup.id}`);
 };

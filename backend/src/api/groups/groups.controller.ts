@@ -1,7 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import * as groupsService from './groups.service.js';
-import {
+import { iconPresignSchema,
 	createGroupSchema,
 	updateGroupSchema,
 	transferOwnershipSchema,
@@ -74,12 +74,18 @@ export const requestIconUpload = async (req: Request, res: Response, next: NextF
 		const { groupId } = req.params as { groupId: string };
 		const userId = (req as any).user?.id as string | undefined;
 		if (!userId) return res.status(401).json({ message: 'Unauthorized' });
-		const { contentType, fileExtension } = req.body as { contentType?: string; fileExtension?: string };
-		const { presignedUrl, finalUrl } = await groupsService.generateIconPresignedUrl(userId, groupId, contentType, fileExtension);
+		const { contentType } = iconPresignSchema.parse({ body: req.body ?? {} }).body;
+		const { presignedUrl, finalUrl } = await groupsService.generateIconPresignedUrl(userId, groupId, contentType);
 		res.status(200).json({ presignedUrl, finalUrl });
 	} catch (error) {
+		if (error instanceof z.ZodError) {
+			return res.status(400).json({ message: 'Validation failed', errors: error.flatten().fieldErrors });
+		}
 		if ((error as any).message === 'Forbidden') {
 			return res.status(403).json({ message: 'You do not have permission to change this icon.' });
+		}
+		if ((error as any).message === 'Not found') {
+			return res.status(404).json({ message: 'Group not found' });
 		}
 		next(error);
 	}

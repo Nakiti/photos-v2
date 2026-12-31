@@ -1,7 +1,7 @@
 
 export interface UpdateGalleryRequest {
     name?: string;
-    description?: string;
+    description?: string | null;
     iconUrl?: string | null;
     startDate?: string | null;
     endDate?: string | null;

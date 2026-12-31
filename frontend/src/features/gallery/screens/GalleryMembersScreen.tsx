@@ -8,17 +8,18 @@ import {
   ActivityIndicator,
   Text,
   TouchableOpacity,
-  ActionSheetIOS,
   Alert,
-  Platform,
 } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { useRoute } from '@react-navigation/native';
-import { useMemberships, useMyMembership, useDenyOrRemoveMember } from '../../../hooks/useMembershipData';
+import { useNavigation, useRoute } from '@react-navigation/native';
+import { useMemberships, useMyMembership, useDenyOrRemoveMember, usePromoteMember } from '../../../hooks/useMembershipData';
 import { useGallery } from '../../../hooks/useGalleryData';
 import { useAuth } from '../../../hooks/useAuth';
+import { useBlockedUsers, useBlockUser, useUnblockUser } from '../../../hooks/useBlockedUsers';
+import ReportModal, { ReportTarget } from '../../../components/ReportModal';
 import MemberItem from '../components/MemberItem';
 import UserInfoCard from '../../../components/UserInfoCard';
+import { confirmAction, confirmBlock, showActionMenu, type MenuAction } from '../../../components/actionMenu';
 
 type DisplayUser = {
   id: string;
@@ -30,7 +31,11 @@ type DisplayUser = {
   groups?: string[];
 };
 
+const showError = (fallback: string) => (err: any) =>
+  Alert.alert('Error', err?.response?.data?.message ?? fallback);
+
 const GalleryMembersScreen = () => {
+  const navigation = useNavigation<any>();
   const route = useRoute();
   const { galleryId } = route.params as { galleryId: string };
 
@@ -42,12 +47,14 @@ const GalleryMembersScreen = () => {
   const { gallery } = useGallery(galleryId);
   const { user: currentUser } = useAuth();
   const { mutate: removeMember } = useDenyOrRemoveMember();
+  const { mutate: promoteMember } = usePromoteMember();
 
   const isAdminOrOwner = useMemo(() => {
     if (!currentUser || !gallery) return false;
     if (gallery.ownerId === currentUser.id) return true;
     return myMembership?.role === 'ADMIN';
   }, [currentUser, gallery, myMembership]);
+  const canAddMembers = isAdminOrOwner || gallery?.addPermission === 'ANYONE';
 
   const displayMembers = useMemo(() =>
     acceptedMembers.map(m => ({
@@ -70,46 +77,53 @@ const GalleryMembersScreen = () => {
     );
   }, [displayMembers, searchText]);
 
+  const { blockedIds } = useBlockedUsers();
+  const { mutate: blockUser } = useBlockUser();
+  const { mutate: unblockUser } = useUnblockUser();
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+
   const handleRightPress = (member: DisplayUser) => {
-    const isSelf = member.id === currentUser?.id;
-    const isOwner = member.id === gallery?.ownerId;
+    const { id, name, handle, avatarUri: avatarUrl } = member;
+    const target = { galleryId, userId: id };
+    // Nobody can change or remove the owner
+    const canManage = isAdminOrOwner && id !== gallery?.ownerId;
 
-    // Can't remove yourself (use "Leave gallery") or the owner
-    if (isSelf || isOwner) return;
-
-    const memberName = member.name;
-
-    if (Platform.OS === 'ios') {
-      ActionSheetIOS.showActionSheetWithOptions(
-        {
-          options: ['Cancel', 'Remove from gallery'],
-          destructiveButtonIndex: 1,
-          cancelButtonIndex: 0,
-          title: memberName,
-        },
-        (buttonIndex) => {
-          if (buttonIndex === 1) {
-            removeMember({ galleryId, userId: member.id });
-          }
-        }
-      );
-    } else {
-      Alert.alert(
-        'Remove Member',
-        `Remove ${memberName} from this gallery?`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Remove',
-            style: 'destructive',
-            onPress: () => removeMember({ galleryId, userId: member.id }),
-          },
-        ]
-      );
+    const actions: MenuAction[] = [];
+    if (canManage && member.role !== 'ADMIN') {
+      actions.push({
+        label: 'Make admin',
+        onPress: () => confirmAction('Make Admin', `${name} will be able to add, remove and promote members.`, {
+          label: 'Make Admin',
+          onPress: () => promoteMember(target, { onError: showError('Failed to make this member an admin.') }),
+        }),
+      });
     }
+    if (canManage) {
+      actions.push({
+        label: 'Remove from gallery',
+        destructive: true,
+        onPress: () => confirmAction('Remove Member', `Remove ${name} from this gallery?`, {
+          label: 'Remove',
+          destructive: true,
+          onPress: () => removeMember(target, { onError: showError('Failed to remove member.') }),
+        }),
+      });
+    }
+    actions.push(
+      { label: 'Report user', onPress: () => setReportTarget({ type: 'USER', id }) },
+      blockedIds.has(id)
+        ? { label: 'Unblock user', onPress: () => unblockUser({ id }) }
+        : {
+            label: 'Block user',
+            destructive: true,
+            onPress: () => confirmBlock(name, () => blockUser({ id, name, handle, avatarUrl })),
+          },
+    );
+    showActionMenu(name, actions);
   };
 
-  const ListHeader = () => (
+  // An element, not a component: a new component type on each render would drop the keyboard.
+  const listHeader = (
     <View style={styles.searchWrap}>
       <View style={styles.searchBar}>
         <Ionicons name="search" size={16} color="#BBBBBB" style={{ marginRight: 8 }} />
@@ -127,6 +141,16 @@ const GalleryMembersScreen = () => {
           </TouchableOpacity>
         )}
       </View>
+      {canAddMembers && (
+        <TouchableOpacity
+          style={styles.addButton}
+          onPress={() => navigation.navigate('AddGalleryMembers', { galleryId })}
+          activeOpacity={0.7}
+        >
+          <Ionicons name="person-add-outline" size={16} color="#FFFFFF" />
+          <Text style={styles.addButtonText}>Add members</Text>
+        </TouchableOpacity>
+      )}
     </View>
   );
 
@@ -143,20 +167,18 @@ const GalleryMembersScreen = () => {
             keyExtractor={(item) => String(item.id)}
             renderItem={({ item }) => {
               const isSelf = item.id === currentUser?.id;
-              const isOwner = item.id === gallery?.ownerId;
-              const canRemove = isAdminOrOwner && !isSelf && !isOwner;
               return (
                 <MemberItem
                   name={item.name}
-                  role={item.role}
+                  role={item.id === gallery?.ownerId ? 'Owner' : item.role}
                   handle={item.handle}
                   avatarUri={item.avatarUri}
                   onPressLeft={() => setSelectedMember(item)}
-                  onPressRight={canRemove ? () => handleRightPress(item) : undefined}
+                  onPressRight={isSelf ? undefined : () => handleRightPress(item)}
                 />
               );
             }}
-            ListHeaderComponent={ListHeader}
+            ListHeaderComponent={listHeader}
             contentContainerStyle={styles.listContent}
             keyboardShouldPersistTaps="handled"
             ListEmptyComponent={
@@ -178,6 +200,7 @@ const GalleryMembersScreen = () => {
           />
         )}
       </SafeAreaView>
+      <ReportModal target={reportTarget} onClose={() => setReportTarget(null)} />
     </View>
   );
 };
@@ -215,6 +238,21 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#111111',
     padding: 0,
+  },
+  addButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 40,
+    marginTop: 12,
+    borderRadius: 11,
+    backgroundColor: '#111111',
+  },
+  addButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
 
   // List

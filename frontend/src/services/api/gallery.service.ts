@@ -13,6 +13,7 @@ export interface GalleryApiResponse extends Omit<Gallery, '_raw' | 'collections'
 
 export interface CreateGalleryRequest {
   name: string;
+  description?: string;
   type: 'GROUP' | 'EVENT';
   iconUrl?: string | null;
   startDate?: string | null;
@@ -157,17 +158,14 @@ export const uploadNewGalleryIcon = async (
   const imageFetchResponse = await fetch(imageUri);
   const blob = await imageFetchResponse.blob();
 
-  const imageType = blob.type || 'image/jpeg';
-  const fileExtension = imageType === 'image/png' ? '.png' : '.jpg';
+  // The upload has to use the type the URL was signed for, and only these two are allowed.
+  const imageType = blob.type === 'image/png' ? 'image/png' : 'image/jpeg';
 
   // Step 2: Request a presigned URL from backend
   console.log('3. Requesting presigned URL for', imageType);
   const presignResponse = await apiClient.post(
     `/api/v1/galleries/${galleryId}/icon/presign`,
-    {
-      contentType: imageType,
-      fileExtension,
-    }
+    { contentType: imageType }
   );
 
   const { presignedUrl, finalUrl } = presignResponse.data as {

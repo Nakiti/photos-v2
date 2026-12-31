@@ -6,6 +6,7 @@ import { v4 as uuidv4 } from 'uuid';
 import config from '../../../config/config.js';
 import { ensureJoinCode } from '../join/join.service.js';
 import { s3Client as s3 } from '../../../libs/s3.js';
+import { ownedImageKey, queueStoredFileDeletion } from '../../../libs/storedFiles.js';
 
 const prisma = new PrismaClient();
 
@@ -200,18 +201,19 @@ export async function updateGroup(
 }
 
 export async function deleteGroup(ownerId: string, groupId: string) {
-	const existing = await prisma.community.findUnique({ where: { id: groupId }, select: { ownerId: true } });
+	const existing = await prisma.community.findUnique({ where: { id: groupId }, select: { ownerId: true, iconUrl: true } });
 	if (!existing || existing.ownerId !== ownerId) return false;
 	await prisma.community.delete({ where: { id: groupId } });
+	queueStoredFileDeletion(ownedImageKey(existing.iconUrl, `community-icons/${groupId}/`));
 	return true;
 }
 
 export async function generateIconPresignedUrl(
 	userId: string,
 	groupId: string,
-	contentType = 'image/jpeg',
-	fileExtension = '.jpg',
+	contentType: 'image/jpeg' | 'image/png' = 'image/jpeg',
 ) {
+	const fileExtension = contentType === 'image/png' ? '.png' : '.jpg';
 	// Only owner can change icon
 	const group = await prisma.community.findUnique({ where: { id: groupId }, select: { ownerId: true } });
 	if (!group) throw new Error('Not found');

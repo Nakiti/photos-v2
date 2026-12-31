@@ -39,6 +39,7 @@ export const syncGalleries = async (database: Database, remoteGalleries: Gallery
       const remoteEndDate = remoteGallery.endDate ? new Date(remoteGallery.endDate).getTime() : null;
       const needsUpdate =
         differs(local.name, remoteGallery.name) ||
+        differs(local.description, remoteGallery.description) ||
         differs(local.iconUrl, remoteGallery.iconUrl) ||
         differs(local.addPermission, remoteGallery.addPermission) ||
         differs(local.deletePermission, remoteGallery.deletePermission) ||
@@ -58,6 +59,7 @@ export const syncGalleries = async (database: Database, remoteGalleries: Gallery
         operations.push(
           local.prepareUpdate(record => {
             record.name = remoteGallery.name;
+            record.description = remoteGallery.description ?? undefined;
             record.iconUrl = remoteGallery.iconUrl;
             record.addPermission = remoteGallery.addPermission as 'ANYONE' | 'ADMIN';
             record.deletePermission = remoteGallery.deletePermission as 'ADMINS_AUTHORS' | 'ADMIN';
@@ -82,6 +84,7 @@ export const syncGalleries = async (database: Database, remoteGalleries: Gallery
         galleriesCollection.prepareCreate(record => {
           record._raw.id = remoteGallery.id;
           record.name = remoteGallery.name;
+          record.description = remoteGallery.description ?? undefined;
           record.type = remoteGallery.type;
           record.iconUrl = remoteGallery.iconUrl;
           record.ownerId = remoteGallery.ownerId;
@@ -132,20 +135,11 @@ export const syncGalleryDetails = async (
 ) => {
   const galleriesCollection = database.collections.get<Gallery>('galleries');
 
-  // --- 1. Find the local record ---
-  let localGallery: Gallery | null = null;
-  try {
-    // Attempt to find the gallery by its ID
-    localGallery = await galleriesCollection.find(remoteGallery.id);
-  } catch (error) {
-    // This is expected if the record doesn't exist locally yet
-    localGallery = null;
-  }
-
-  // --- 2. Define the mapping logic ---
+  // --- 1. Define the mapping logic ---
   // This function will apply the remote data to a local record
   const mapRemoteToLocal = (record: Gallery) => {
     record.name = remoteGallery.name;
+    record.description = remoteGallery.description ?? undefined;
     record.ownerId = remoteGallery.ownerId;
     record.iconUrl = remoteGallery.iconUrl;
     record.type = remoteGallery.type;
@@ -181,19 +175,18 @@ export const syncGalleryDetails = async (
     }
   };
 
-  // --- 3. Prepare the correct operation (Update or Create) ---
-  const operation = localGallery
-    ? // A. If it exists, PREPARE UPDATE
-      localGallery.prepareUpdate(mapRemoteToLocal)
-    : // B. If it does not exist, PREPARE CREATE
-      galleriesCollection.prepareCreate((record) => {
-        record._raw.id = remoteGallery.id; // Set the server's ID
-        mapRemoteToLocal(record); // Apply all other fields
-      });
-
-  // --- 4. Execute the operation in a batch ---
+  // --- 2. Update or create the local record ---
+  // Prepared inside the writer: a prepared record must be batched without waiting for other writers.
   await database.write(async () => {
-    await database.batch(operation);
+    const localGallery = await galleriesCollection.find(remoteGallery.id).catch(() => null);
+    await database.batch(
+      localGallery
+        ? localGallery.prepareUpdate(mapRemoteToLocal)
+        : galleriesCollection.prepareCreate((record) => {
+            record._raw.id = remoteGallery.id; // Set the server's ID
+            mapRemoteToLocal(record); // Apply all other fields
+          })
+    );
   });
 
   console.log(`✅ Synced details for gallery ${remoteGallery.id}`);
@@ -223,7 +216,8 @@ export const syncCommunityGalleries = async (
       // Record exists, check if it needs an update
       // Compare more fields to catch all changes
       const needsUpdate = 
-        differs(local.name, remoteGallery.name) || 
+        differs(local.name, remoteGallery.name) ||
+        differs(local.description, remoteGallery.description) ||
         differs(local.iconUrl, remoteGallery.iconUrl) ||
         differs(local.addPermission, remoteGallery.addPermission) ||
         differs(local.deletePermission, remoteGallery.deletePermission) ||
@@ -246,6 +240,7 @@ export const syncCommunityGalleries = async (
         operations.push(
           local.prepareUpdate(record => {
             record.name = remoteGallery.name;
+            record.description = remoteGallery.description ?? undefined;
             record.iconUrl = remoteGallery.iconUrl;
             record.addPermission = remoteGallery.addPermission as 'ANYONE' | 'ADMIN';
             record.deletePermission = remoteGallery.deletePermission as 'ADMINS_AUTHORS' | 'ADMIN';
@@ -282,6 +277,7 @@ export const syncCommunityGalleries = async (
         galleriesCollection.prepareCreate(record => {
           record._raw.id = remoteGallery.id;
           record.name = remoteGallery.name;
+          record.description = remoteGallery.description ?? undefined;
           record.type = remoteGallery.type;
           record.iconUrl = remoteGallery.iconUrl;
           record.ownerId = remoteGallery.ownerId;

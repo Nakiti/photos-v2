@@ -55,6 +55,15 @@ export const updateMyProfile = async (data: UpdateMyProfileRequest): Promise<Use
 };
 
 /**
+ * Permanently delete the authenticated user's account.
+ *
+ * @param password The user's current password; the server answers 403 if it is wrong
+ */
+export const deleteMyAccount = async (password: string): Promise<void> => {
+  await apiClient.delete('/api/v1/users/me', { data: { password } });
+};
+
+/**
  * Register a device token for push notifications.
  *
  * @param req Device token registration payload

@@ -13,6 +13,8 @@ const log = createLogger('auth');
 
 const prisma = new PrismaClient();
 const SALT_ROUNDS = 10;
+// Compared against when an email isn't registered, so login takes as long either way
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(randomBytes(32).toString('hex'), SALT_ROUNDS);
 const ACCESS_TOKEN_TTL = '15m';
 const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
 
@@ -44,12 +46,10 @@ export async function verifyAndRotateRefreshToken(
 ): Promise<{ userId: string; newRefreshToken: string } | null> {
   const hashed = hashToken(raw);
   const key = redisKey(hashed);
-  const userId = await redis.get(key);
+  // Read and delete in one step, so of several parallel requests only one gets the token
+  const userId = await redis.getdel(key);
   if (!userId) return null;
-  const pipeline = redis.pipeline();
-  pipeline.del(key);
-  pipeline.srem(userTokenSetKey(userId), hashed);
-  await pipeline.exec();
+  await redis.srem(userTokenSetKey(userId), hashed);
   const newRefreshToken = await issueRefreshToken(userId);
   return { userId, newRefreshToken };
 }
@@ -87,10 +87,8 @@ export const createUser = async (email: string, password: string, name: string |
 
 export const loginUser = async (email: string, password: string) => {
   const user = await prisma.user.findUnique({ where: { email } });
-  if (!user) return null;
-
-  const passwordMatches = await bcrypt.compare(password, user.password);
-  if (!passwordMatches) return null;
+  const passwordMatches = await bcrypt.compare(password, user?.password ?? DUMMY_PASSWORD_HASH);
+  if (!user || !passwordMatches) return null;
 
   const accessToken = jwt.sign({ userId: user.id }, config.jwtSecret, { expiresIn: ACCESS_TOKEN_TTL });
   const refreshToken = await issueRefreshToken(user.id);
@@ -165,6 +163,11 @@ export async function requestPasswordReset(email: string): Promise<void> {
     const { name, code, responseCode } = error ?? {};
     log.error({ userId: user.id, error: { name, code, responseCode } }, 'failed to send password reset code');
   });
+}
+
+/** Invalidates any outstanding reset code for this email. */
+export async function clearPasswordReset(email: string): Promise<void> {
+  await redis.del(resetKey(email));
 }
 
 async function issueResetCode(user: { id: string; email: string }): Promise<void> {

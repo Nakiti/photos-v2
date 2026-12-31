@@ -9,10 +9,10 @@ const log = createLogger('authRateLimit');
 const MINUTES = 60;
 const HOURS = 60 * MINUTES;
 
-type AuthAction = 'register' | 'login' | 'refresh' | 'forgot' | 'reset';
+type AuthAction = 'register' | 'login' | 'refresh' | 'forgot' | 'reset' | 'delete-account';
 
 interface Limit {
-  by: 'ip' | 'email' | 'ip-email';
+  by: 'ip' | 'email' | 'ip-email' | 'user';
   max: number;
   windowSeconds: number;
 }
@@ -40,6 +40,9 @@ const LIMITS: Record<AuthAction, Limit[]> = {
     { by: 'ip', max: 100, windowSeconds: 15 * MINUTES },
     { by: 'ip-email', max: 10, windowSeconds: 15 * MINUTES },
   ],
+  // Per user, not per IP: the caller holds a valid token, and guesses at the password
+  // must be limited however many addresses they come from. Needs isAuthenticated first.
+  'delete-account': [{ by: 'user', max: 5, windowSeconds: 15 * MINUTES }],
 };
 
 // Use Express's `req.ip`, which derives the client IP from X-Forwarded-For only
@@ -54,6 +57,7 @@ function getClientIp(req: Request): string {
 function getBucket(by: Limit['by'], req: Request): string | null {
   const ip = getClientIp(req);
   if (by === 'ip') return `ip:${ip}`;
+  if (by === 'user') return `user:${(req as any).user?.id}`;
 
   const email: unknown = req.body?.email;
   if (typeof email !== 'string') return null;

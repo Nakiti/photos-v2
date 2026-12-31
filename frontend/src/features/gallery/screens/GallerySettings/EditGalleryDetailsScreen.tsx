@@ -34,8 +34,8 @@ const EditGalleryDetailsScreen = () => {
   useEffect(() => {
     if (gallery) {
       setName(gallery.name || '');
-      setDescription('');
-      setInitial({ name: gallery.name || '', description: '', iconUrl: gallery.iconUrl || null });
+      setDescription(gallery.description || '');
+      setInitial({ name: gallery.name || '', description: gallery.description || '', iconUrl: gallery.iconUrl || null });
     }
   }, [galleryId, gallery]);
 
@@ -77,7 +77,7 @@ const EditGalleryDetailsScreen = () => {
   const handleSave = () => {
     if (!isDirty || isUpdating) return;
     updateGallery(
-      { galleryId, data: { name: name.trim() || initial.name, description: description.trim() || undefined } },
+      { galleryId, data: { name: name.trim() || initial.name, description: description.trim() || null } },
       {
         onSuccess: () => {
           queryClient.invalidateQueries({ queryKey: ['gallery', galleryId] });
@@ -155,6 +155,7 @@ const EditGalleryDetailsScreen = () => {
                       placeholder="Add a description…"
                       placeholderTextColor="#CCCCCC"
                       multiline
+                      maxLength={500}
                       textAlignVertical="top"
                       editable={!isLoading}
                     />

@@ -2,7 +2,7 @@ import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
 export const mySchema = appSchema({
   // Version 39: photos_sync_cursor on galleries (local-only, server-issued photo sync position)
-  version: 39,
+  version: 40,
   tables: [
     tableSchema({
       name: 'users',
@@ -19,6 +19,7 @@ export const mySchema = appSchema({
       name: 'galleries',
       columns: [
         { name: 'name', type: 'string' },
+        { name: 'description', type: 'string', isOptional: true },
         { name: 'default_tag_id', type: 'string', isOptional: true },
         { name: 'owner_id', type: 'string', isIndexed: true },
         { name: 'community_id', type: 'string', isOptional: true, isIndexed: true },

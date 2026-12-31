@@ -1,5 +1,6 @@
 import { Database } from '@nozbe/watermelondb';
 import type { QueryClient } from '@tanstack/react-query';
+import { clearBlockList } from './blockList.service';
 
 // Which user the rows in the local database belong to. Stored in WatermelonDB's
 // own local storage so it survives a forced logout and is wiped with the data.
@@ -9,6 +10,7 @@ const DATA_TABLES = ['users', 'galleries', 'photos'];
 /** Erases every local row and all cached server data. */
 export async function wipeLocalData(database: Database, queryClient: QueryClient): Promise<void> {
   queryClient.clear();
+  await clearBlockList();
   await database.write(async () => {
     // Delete photos as ordinary records first: live queries (the upload queue)
     // are told about these deletions, but not about a database reset.

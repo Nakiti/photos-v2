@@ -110,6 +110,10 @@ const ProfileScreen = () => {
               onPress={() => navigation.navigate('ProfileFlow', { screen: 'NotificationSettings' })}
             />
             <SettingsRow
+              label="Blocked Users"
+              onPress={() => navigation.navigate('ProfileFlow', { screen: 'BlockedUsers' })}
+            />
+            <SettingsRow
               label="Sync & Data Usage"
               value={preferences && (preferences.uploadQuality === 'original' ? 'Original' : 'High Efficiency')}
               onPress={() => navigation.navigate('ProfileFlow', { screen: 'DataSyncSettings' })}
@@ -151,6 +155,12 @@ const ProfileScreen = () => {
               isDestructive
               hasChevron={false}
               onPress={handleSignOut}
+            />
+            <SettingsRow
+              label="Delete Account"
+              isDestructive
+              hasChevron={false}
+              onPress={() => navigation.navigate('ProfileFlow', { screen: 'DeleteAccount' })}
               isLast
             />
           </View>

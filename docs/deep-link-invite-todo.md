@@ -32,8 +32,8 @@ Feature: users share `https://focal.app/gallery/join/<id>` or `https://focal.app
 
 ### iOS Universal Links (HTTPS links open app, not Safari)
 
-- [ ] Add `.entitlements` file to the Xcode project with `com.apple.developer.associated-domains` → `applinks:focal.app`
-- [ ] Enable Associated Domains capability in the Xcode target
+- [x] Add `.entitlements` file to the Xcode project with `com.apple.developer.associated-domains` → `applinks:focal.app`
+- [ ] Enable the Associated Domains capability for the App ID in the Apple Developer portal
 - [ ] Set `IOS_TEAM_ID` on the backend and make sure `https://focal.app/.well-known/apple-app-site-association` reaches it. The app ID is `<TEAM_ID>.com.nikhilakiti.photos`
 
 ### Android App Links (HTTPS links open app, not browser)

@@ -7,6 +7,7 @@ import {
   createGallerySchema,
   updateGallerySchema,
   joinByLinkSchema,
+  iconPresignSchema,
   searchGalleriesSchema,
   transferOwnershipSchema,
   type CreateGalleryDto,
@@ -41,7 +42,6 @@ export async function createGallery(req: Request, res: Response) {
     }
 
     // 2. Call the service with the full data object
-    //    This now correctly passes 'wantsIconUpload' and permission fields.
     const result = await galleriesService.createGallery(ownerId, galleryData);
 
     // 3. Return the entire result
@@ -207,13 +207,20 @@ export const requestIconUpload = async (req: Request, res: Response, next: NextF
     const userId = (req as any).user.id; // From isAuthenticated middleware
 
     // The service will handle permission checks
-    const { presignedUrl, finalUrl } = await generateIconPresignedUrl(userId, galleryId);
+    const { contentType } = iconPresignSchema.parse({ body: req.body ?? {} }).body;
+    const { presignedUrl, finalUrl } = await generateIconPresignedUrl(userId, galleryId, contentType);
 
     res.status(200).json({ presignedUrl, finalUrl });
   } catch (error) {
-    // Handle errors (e.g., if user is not an admin)
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ message: 'Validation failed', errors: error.flatten().fieldErrors });
+    }
+    // Handle errors (e.g., if user is not the owner)
     if ((error as any).message === 'Forbidden') {
       return res.status(403).json({ message: 'You do not have permission to change this icon.' });
+    }
+    if ((error as any).message === 'Not found') {
+      return res.status(404).json({ message: 'Gallery not found' });
     }
     next(error);
   }
