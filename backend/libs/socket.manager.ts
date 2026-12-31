@@ -7,6 +7,7 @@ import { redis, redisConnection } from './redis.js';
 import { Redis } from 'ioredis';
 import { createLogger } from './logger.js';
 import { isGalleryMember } from '../src/api/galleries/permission.service.js';
+import { invalidateUserCache, resolveUser } from '../src/middleware/auth.middleware.js';
 
 const log = createLogger('socket');
 
@@ -22,6 +23,9 @@ if redis.call('hincrby', KEYS[1], ARGV[1], -1) <= 0 then
   redis.call('hdel', KEYS[1], ARGV[1])
 end
 `;
+
+// Every socket is in its user's room, so all of a user's devices can be reached.
+const userRoom = (userId: string) => `user:${userId}`;
 
 /**
  * Initializes the WebSocket server with authentication and connection handlers.
@@ -58,6 +62,11 @@ export function initializeSocket(httpServer: http.Server) {
 
       // Verify JWT token
       const decoded = jwt.verify(token, config.jwtSecret) as { userId: string };
+      // The token outlives a deleted account by up to 15 minutes.
+      if (!(await resolveUser(decoded.userId))) {
+        log.warn({ socketId: socket.id, userId: decoded.userId }, 'socket connection rejected: unknown user');
+        return next(new Error('Authentication error: Invalid token'));
+      }
       (socket as any).userId = decoded.userId;
       log.info({ socketId: socket.id, userId: decoded.userId }, 'socket authenticated');
       next();
@@ -73,10 +82,14 @@ export function initializeSocket(httpServer: http.Server) {
     await redis.eval(LEAVE_ROOM_LUA, 1, `gallery:${galleryId}:users`, userId);
   }
 
+  // Sent by the other server instances (see disconnectUser)
+  io.on('user_deleted', invalidateUserCache);
+
   // Add your authentication and connection logic here
   io.on('connection', async (socket: Socket) => {
     const userId = (socket as any).userId;
     log.info({ socketId: socket.id, userId }, 'user connected');
+    socket.join(userRoom(userId));
 
     // Rooms the client has asked to be in. Joining waits on a database check, so
     // the client may leave or disconnect before it finishes.
@@ -212,6 +225,18 @@ export function broadcastGalleryUpdated(galleryId: string, gallery: any) {
   if (io) {
     io.to(galleryId).emit('gallery_updated', gallery);
     log.info({ galleryId }, 'broadcast gallery updated');
+  }
+}
+
+/**
+ * Cuts off a deleted user on every server instance: closes their sockets and drops
+ * them from the other instances' auth caches.
+ */
+export function disconnectUser(userId: string) {
+  if (io) {
+    io.serverSideEmit('user_deleted', userId);
+    io.in(userRoom(userId)).disconnectSockets(true);
+    log.info({ userId }, 'disconnected deleted user');
   }
 }
 

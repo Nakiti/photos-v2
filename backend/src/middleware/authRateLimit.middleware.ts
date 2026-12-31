@@ -5,6 +5,7 @@ import { createLogger } from '../../libs/logger.js';
 const log = createLogger('authRateLimit');
 
 const MAX_ATTEMPTS = 10;
+const MAX_DELETE_ACCOUNT_ATTEMPTS = 5;
 const WINDOW_SECONDS = 15 * 60; // 15 minutes
 
 // Use Express's `req.ip`, which derives the client IP from X-Forwarded-For only
@@ -14,9 +15,12 @@ function getClientIp(req: Request): string {
   return req.ip ?? req.socket?.remoteAddress ?? 'unknown';
 }
 
-export const authRateLimit = async (req: Request, res: Response, next: NextFunction) => {
-  const ip = getClientIp(req);
-  const key = `auth:ratelimit:${ip}`;
+const createAuthRateLimit = (keyFor: (req: Request) => string, maxAttempts: number) => async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  const key = keyFor(req);
 
   try {
     const count = await redis.incr(key);
@@ -24,7 +28,7 @@ export const authRateLimit = async (req: Request, res: Response, next: NextFunct
       // First request in this window — set the expiry
       await redis.expire(key, WINDOW_SECONDS);
     }
-    if (count > MAX_ATTEMPTS) {
+    if (count > maxAttempts) {
       const ttl = await redis.ttl(key);
       res.setHeader('Retry-After', String(ttl));
       return res.status(429).json({
@@ -44,3 +48,12 @@ export const authRateLimit = async (req: Request, res: Response, next: NextFunct
     });
   }
 };
+
+export const authRateLimit = createAuthRateLimit(req => `auth:ratelimit:${getClientIp(req)}`, MAX_ATTEMPTS);
+
+// Per user rather than per IP: the caller holds a valid token, and guesses at the
+// password must be limited however many addresses they come from. Needs isAuthenticated first.
+export const deleteAccountRateLimit = createAuthRateLimit(
+  req => `delete-account:ratelimit:${(req as any).user?.id}`,
+  MAX_DELETE_ACCOUNT_ATTEMPTS,
+);

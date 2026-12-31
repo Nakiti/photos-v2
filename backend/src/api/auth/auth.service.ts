@@ -146,6 +146,13 @@ export async function requestPasswordReset(email: string): Promise<void> {
   await sendPasswordResetEmail(email, code);
 }
 
+/** Invalidates any outstanding reset code for this email. */
+export async function clearPasswordReset(email: string): Promise<void> {
+  const emailKey = prEmailKey(email);
+  const codeHash = await redis.get(emailKey);
+  if (codeHash) await redis.del(`pr:code:${codeHash}`, emailKey);
+}
+
 export async function resetPassword(code: string, newPassword: string): Promise<boolean> {
   const codeKey = prCodeKey(code);
   const userId = await redis.get(codeKey);
