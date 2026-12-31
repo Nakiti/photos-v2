@@ -2,7 +2,8 @@
 import type { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import * as usersService from './user.service.js';
-import { addDeviceTokenSchema, removeDeviceTokenSchema, updateMyProfileSchema, searchUsersSchema, avatarPresignSchema, type AddDeviceTokenDto, type RemoveDeviceTokenDto, type UpdateMyProfileDto, type SearchUsersDto } from './user.validation.js';
+import * as accountService from './account.service.js';
+import { addDeviceTokenSchema, removeDeviceTokenSchema, updateMyProfileSchema, searchUsersSchema, avatarPresignSchema, deleteMyAccountSchema, type AddDeviceTokenDto, type RemoveDeviceTokenDto, type UpdateMyProfileDto, type SearchUsersDto } from './user.validation.js';
 
 /**
  * GET /api/v1/users/me 
@@ -47,6 +48,27 @@ export async function updateMyProfile(req: Request, res: Response) {
       });
     }
     return res.status(500).json({ message: 'Failed to update profile' });
+  }
+}
+
+/**
+ * DELETE /api/v1/users/me
+ * Permanently delete the current user's account after checking their password.
+ */
+export async function deleteMyAccount(req: Request, res: Response, next: NextFunction) {
+  const userId = (req as any).user?.id as string | undefined;
+  if (!userId) return res.status(401).json({ message: 'Unauthorized' });
+  try {
+    const parsed = deleteMyAccountSchema.parse({ body: req.body });
+    const deleted = await accountService.deleteAccount(userId, parsed.body.password);
+    // Not 401: the app would treat that as an expired session.
+    if (!deleted) return res.status(403).json({ message: 'Incorrect password' });
+    return res.status(204).send();
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ message: 'Validation failed', errors: error.flatten().fieldErrors });
+    }
+    next(error);
   }
 }
 
@@ -131,7 +153,7 @@ export async function searchUsers(req: Request, res: Response) {
     const parsed = searchUsersSchema.parse({ query: req.query });
     const { search, limit, offset } = parsed.query;
 
-    const result = await usersService.searchUsers({ search, limit, offset });
+    const result = await usersService.searchUsers(userId, { search, limit, offset });
     return res.status(200).json(result);
   } catch (error) {
     if (error instanceof z.ZodError) {

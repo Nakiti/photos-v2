@@ -72,6 +72,18 @@ def enableProguardInReleaseBuilds = false
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
+/**
+ * Release signing. Set these in ~/.gradle/gradle.properties or as environment
+ * variables, never in this repository. See docs/release.md.
+ */
+def releaseSigning = [
+    'FOCAL_UPLOAD_STORE_FILE',
+    'FOCAL_UPLOAD_STORE_PASSWORD',
+    'FOCAL_UPLOAD_KEY_ALIAS',
+    'FOCAL_UPLOAD_KEY_PASSWORD',
+].collectEntries { name -> [name, findProperty(name) ?: System.getenv(name)] }
+def missingReleaseSigning = releaseSigning.findAll { !it.value }.keySet()
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -79,7 +91,7 @@ android {
 
     namespace "com.frontend"
     defaultConfig {
-        applicationId "com.frontend"
+        applicationId "com.nikhilakiti.photos"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
@@ -92,15 +104,23 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        if (missingReleaseSigning.isEmpty()) {
+            release {
+                // A relative path is resolved from the android/ folder.
+                storeFile rootProject.file(releaseSigning.FOCAL_UPLOAD_STORE_FILE)
+                storePassword releaseSigning.FOCAL_UPLOAD_STORE_PASSWORD
+                keyAlias releaseSigning.FOCAL_UPLOAD_KEY_ALIAS
+                keyPassword releaseSigning.FOCAL_UPLOAD_KEY_PASSWORD
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // Never falls back to the debug key; the check below stops the build instead.
+            signingConfig signingConfigs.findByName('release')
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
         }
@@ -116,6 +136,27 @@ dependencies {
     } else {
         implementation jscFlavor
     }
+}
+
+// Stop a release build before any task runs if it could not be shipped.
+gradle.taskGraph.whenReady { graph ->
+    if (!graph.hasTask("${project.path}:preReleaseBuild")) return
+
+    def check = new ProcessBuilder('node', rootProject.file('../scripts/check-release-config.js').path)
+        .redirectErrorStream(true).start()
+    def output = check.inputStream.text.trim()
+    def problems = []
+    if (check.waitFor() != 0) {
+        problems << output
+    } else if (output) {
+        logger.warn(output)
+    }
+    if (!missingReleaseSigning.isEmpty()) {
+        problems << "error: Release signing is not configured. Missing: ${missingReleaseSigning.join(', ')}. See docs/release.md."
+    } else if (!rootProject.file(releaseSigning.FOCAL_UPLOAD_STORE_FILE).exists()) {
+        problems << "error: FOCAL_UPLOAD_STORE_FILE does not exist: ${rootProject.file(releaseSigning.FOCAL_UPLOAD_STORE_FILE)}"
+    }
+    if (problems) throw new GradleException(problems.join('\n'))
 }
 
 // Ensure vector icon fonts are bundled with the Android app

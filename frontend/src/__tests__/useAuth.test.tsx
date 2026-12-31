@@ -23,11 +23,12 @@ jest.mock('../services/api/userService', () => ({
   getMyProfile: jest.fn(),
   addDeviceToken: jest.fn(),
   removeDeviceToken: jest.fn(),
+  deleteMyAccount: jest.fn(async () => {}),
 }));
 
 import { useAuth } from '../hooks/useAuth';
 import { queryClient } from '../queryClient';
-import { getMyProfile } from '../services/api/userService';
+import { deleteMyAccount, getMyProfile } from '../services/api/userService';
 import { socket } from '../services/socketClient';
 import { useAuthStore } from '../stores/auth.store';
 import { makeTestDatabase } from './testDatabase';
@@ -86,6 +87,29 @@ it('logging out erases local data', async () => {
   await run(a => a.logout());
   expect(await photos()).toBe(0);
   expect(useAuthStore.getState().isAuthenticated).toBe(false);
+});
+
+it('deleting the account signs out and erases local data', async () => {
+  const { run, login, queuePhoto, photos } = await setup();
+  await login('u1');
+  await queuePhoto();
+  await run(a => a.deleteAccount('pw'));
+  expect(deleteMyAccount).toHaveBeenCalledWith('pw');
+  expect(await photos()).toBe(0);
+  expect(mockKeychain.size).toBe(0);
+  expect(socket.disconnect).toHaveBeenCalled();
+  expect(useAuthStore.getState().isAuthenticated).toBe(false);
+});
+
+it('a failed account deletion keeps the session and local data', async () => {
+  const { run, login, queuePhoto, photos } = await setup();
+  await login('u1');
+  await queuePhoto();
+  (deleteMyAccount as jest.Mock).mockRejectedValueOnce(new Error('403'));
+  await run(a => expect(a.deleteAccount('bad')).rejects.toThrow('403'));
+  expect(await photos()).toBe(1);
+  expect(mockKeychain.get('default')).toBe('token-u1');
+  expect(useAuthStore.getState().isAuthenticated).toBe(true);
 });
 
 it('launching offline still starts the socket, so it connects when back online', async () => {

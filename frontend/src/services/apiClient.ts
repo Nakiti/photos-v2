@@ -5,8 +5,7 @@ import { useAuthStore } from '../stores/auth.store';
 import { socket } from './socketClient';
 import { queryClient } from '../queryClient';
 import { discardPushToken } from './pushToken';
-
-const API_URL = 'http://localhost:4000/';
+import { API_URL } from '../config/api';
 
 const apiClient = axios.create({
   baseURL: API_URL,

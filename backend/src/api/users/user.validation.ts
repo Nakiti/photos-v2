@@ -30,6 +30,13 @@ export const removeDeviceTokenSchema = z.object({
 
 export type RemoveDeviceTokenDto = z.infer<typeof removeDeviceTokenSchema>['body'];
 
+// Schema for deleting the current user's account
+export const deleteMyAccountSchema = z.object({
+  body: z.object({
+    password: z.string({ message: 'Password is required' }).min(1, 'Password is required').max(128),
+  }),
+});
+
 // Schema for searching users (searches name and handle)
 export const searchUsersSchema = z.object({
   query: z.object({

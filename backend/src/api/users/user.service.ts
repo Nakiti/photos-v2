@@ -7,6 +7,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 import { v4 as uuidv4 } from 'uuid';
 import { s3Client as s3 } from '../../../libs/s3.js';
+import { getBlockedUserIds } from './blocks/blocks.service.js';
 
 
 const prisma = new PrismaClient();
@@ -104,10 +105,12 @@ export const generateAvatarPresignedUrl = async (userId: string, contentType: st
 
 /**
  * Search for users by matching name or handle (case-insensitive).
+ * Leaves out anyone the requester has blocked or been blocked by.
+ * @param requesterId - The user doing the search
  * @param filters - Object containing search criteria
  * @returns Array of users matching the search criteria
  */
-export async function searchUsers(filters: {
+export async function searchUsers(requesterId: string, filters: {
   search: string;
   limit?: number;
   offset?: number;
@@ -115,7 +118,9 @@ export async function searchUsers(filters: {
   const { search, limit = 20, offset = 0 } = filters;
 
   const term = search.trim();
+  const blockedIds = await getBlockedUserIds(requesterId);
   const where = {
+    id: { notIn: blockedIds },
     OR: [
       { name: { contains: term } },
       { handle: { contains: term } },

@@ -5,6 +5,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { v4 as uuidv4 } from 'uuid';
 import config from '../../../config/config.js';
 import { s3Client as s3 } from '../../../libs/s3.js';
+import { ownedImageKey, queueStoredFileDeletion } from '../../../libs/storedFiles.js';
 
 const prisma = new PrismaClient();
 
@@ -199,9 +200,10 @@ export async function updateGroup(
 }
 
 export async function deleteGroup(ownerId: string, groupId: string) {
-	const existing = await prisma.community.findUnique({ where: { id: groupId }, select: { ownerId: true } });
+	const existing = await prisma.community.findUnique({ where: { id: groupId }, select: { ownerId: true, iconUrl: true } });
 	if (!existing || existing.ownerId !== ownerId) return false;
 	await prisma.community.delete({ where: { id: groupId } });
+	queueStoredFileDeletion(ownedImageKey(existing.iconUrl, `community-icons/${groupId}/`));
 	return true;
 }
 
