@@ -134,3 +134,19 @@ export const removeMembershipLocally = async (
     }
   });
 };
+
+export const setMembershipMutedLocally = async (
+  database: Database,
+  galleryId: string,
+  userId: string,
+  isMuted: boolean,
+) => {
+  await database.write(async () => {
+    const memberships = await database.collections.get<Membership>('memberships')
+      .query(Q.where('gallery_id', galleryId), Q.where('user_id', userId))
+      .fetch();
+    await database.batch(
+      memberships.map(membership => membership.prepareUpdate(record => { record.isMuted = isMuted; })),
+    );
+  });
+};

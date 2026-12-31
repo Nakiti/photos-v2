@@ -5,36 +5,17 @@ import apiClient from '../services/apiClient';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { syncCurrentUser } from '../services/sync/user.sync';
 import { useDatabase } from '@nozbe/watermelondb/react';
-import { getMyProfile, addDeviceToken, removeDeviceToken } from '../services/api/userService';
+import { getMyProfile } from '../services/api/userService';
 import User from '../db/models/User';
 import { AxiosError } from 'axios';
 import { socket } from '../services/socketClient';
-import { Platform } from 'react-native';
-import messaging from '@react-native-firebase/messaging';
+import { registerPushToken, unregisterPushToken } from '../services/pushNotifications.service';
 import { useDeepLinkStore } from '../stores/deepLink.store';
 import { navigateParsedLink } from './useDeepLinks';
 import { claimLocalData, recordLocalDataOwner, wipeLocalData } from '../services/localData';
 import { installSocketAuthRecovery } from '../services/socketAuth';
 
 installSocketAuthRecovery();
-
-export async function registerPushToken() {
-  try {
-    const authStatus = await messaging().requestPermission();
-    const granted =
-      authStatus === messaging.AuthorizationStatus.AUTHORIZED ||
-      authStatus === messaging.AuthorizationStatus.PROVISIONAL;
-    if (!granted) return;
-
-    const token = await messaging().getToken();
-    await addDeviceToken({
-      token,
-      platform: Platform.OS as 'ios' | 'android',
-    });
-  } catch {
-    // Push registration is best-effort — never block the auth flow
-  }
-}
 
 function processPendingDeepLink() {
   const { pendingLink, clearPendingLink } = useDeepLinkStore.getState();
@@ -117,13 +98,7 @@ export const useAuth = () => {
         }
 
         // Remove FCM device token so push notifications stop immediately
-        try {
-          const fcmToken = await messaging().getToken();
-          await removeDeviceToken(fcmToken);
-          await messaging().deleteToken();
-        } catch {
-          // Best-effort
-        }
+        await unregisterPushToken();
 
         // Also cancels a reconnect in progress, so don't check `connected` first
         socket.disconnect();

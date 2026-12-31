@@ -11,6 +11,7 @@ export interface NotificationApi {
     thumbnailUrl?: string | null;
     galleryName?: string | null;
     previewText?: string | null;
+    galleryId?: string | null;
   } | null;
   isRead: boolean;
   createdAt: string;

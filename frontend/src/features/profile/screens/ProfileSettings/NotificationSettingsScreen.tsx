@@ -7,10 +7,8 @@ import {
   Switch,
   SafeAreaView,
 } from 'react-native';
-import messaging from '@react-native-firebase/messaging';
 import { getPreferences, setPreference } from '../../../../services/preferences.service';
-import { registerPushToken } from '../../../../hooks/useAuth';
-import { removeDeviceToken } from '../../../../services/api/userService';
+import { registerPushToken, unregisterPushToken } from '../../../../services/pushNotifications.service';
 
 const NotificationSettingsScreen = () => {
   const [pauseAll, setPauseAll] = useState(false);
@@ -27,11 +25,7 @@ const NotificationSettingsScreen = () => {
     setPauseAll(value);
     await setPreference('pauseNotifications', value);
     if (value) {
-      try {
-        const token = await messaging().getToken();
-        await removeDeviceToken(token);
-        await messaging().deleteToken();
-      } catch {}
+      await unregisterPushToken();
     } else {
       await registerPushToken();
     }
