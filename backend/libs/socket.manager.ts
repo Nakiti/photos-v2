@@ -17,6 +17,12 @@ let io: Server | null = null;
 let pubClient: Redis | null = null;
 let subClient: Redis | null = null;
 
+const LEAVE_ROOM_LUA = `
+if redis.call('hincrby', KEYS[1], ARGV[1], -1) <= 0 then
+  redis.call('hdel', KEYS[1], ARGV[1])
+end
+`;
+
 /**
  * Initializes the WebSocket server with authentication and connection handlers.
  * @param httpServer The HTTP server instance to attach Socket.IO to
@@ -61,13 +67,10 @@ export function initializeSocket(httpServer: http.Server) {
     }
   });
 
-  // Decrement a user's socket count in a gallery room; remove the entry when it reaches zero.
+  // Atomically decrement a user's socket count in a gallery room, removing the
+  // entry at zero so a concurrent join can't be deleted along with it.
   async function leaveGalleryRoom(galleryId: string, userId: string) {
-    const roomKey = `gallery:${galleryId}:users`;
-    const remaining = await redis.hincrby(roomKey, userId, -1);
-    if (remaining <= 0) {
-      await redis.hdel(roomKey, userId);
-    }
+    await redis.eval(LEAVE_ROOM_LUA, 1, `gallery:${galleryId}:users`, userId);
   }
 
   // Add your authentication and connection logic here
@@ -75,42 +78,68 @@ export function initializeSocket(httpServer: http.Server) {
     const userId = (socket as any).userId;
     log.info({ socketId: socket.id, userId }, 'user connected');
 
+    // Rooms the client has asked to be in. Joining waits on a database check, so
+    // the client may leave or disconnect before it finishes.
+    const requestedRooms = new Set<string>();
+    // Rooms this socket is counted in. Each counts once, however often it joins.
+    const countedRooms = new Set<string>();
+
     socket.on('join_gallery', async (galleryId: string) => {
-      // Authorization: only members (or the owner) may subscribe to a gallery's
-      // real-time stream. Without this, any authenticated user could join any
-      // room and receive its photo/gallery payloads (information disclosure).
-      const authorized = await isGalleryMember(userId, galleryId);
-      if (!authorized) {
-        log.warn({ socketId: socket.id, userId, galleryId }, 'join_gallery rejected: not a member');
-        socket.emit('join_gallery_error', { galleryId, error: 'Forbidden: not a member of this gallery' });
-        return;
+      try {
+        requestedRooms.add(galleryId);
+
+        // Authorization: only members (or the owner) may subscribe to a gallery's
+        // real-time stream. Without this, any authenticated user could join any
+        // room and receive its photo/gallery payloads (information disclosure).
+        const authorized = await isGalleryMember(userId, galleryId);
+        if (!authorized) {
+          requestedRooms.delete(galleryId);
+          log.warn({ socketId: socket.id, userId, galleryId }, 'join_gallery rejected: not a member');
+          socket.emit('join_gallery_error', { galleryId, error: 'Forbidden: not a member of this gallery' });
+          return;
+        }
+        if (!requestedRooms.has(galleryId)) return; // left or disconnected meanwhile
+
+        log.info({ socketId: socket.id, userId, galleryId }, 'user joining gallery room');
+        socket.join(galleryId);
+
+        // Track user with a socket-count so multiple devices don't evict each other.
+        // roomKey is a Hash: { userId -> activeSocketCount }
+        const roomKey = `gallery:${galleryId}:users`;
+        if (!countedRooms.has(galleryId)) {
+          countedRooms.add(galleryId);
+          await redis.hincrby(roomKey, userId, 1);
+        }
+        await redis.expire(roomKey, 3600);
+      } catch (err) {
+        log.error({ err, socketId: socket.id, userId, galleryId }, 'join_gallery failed');
       }
-
-      log.info({ socketId: socket.id, userId, galleryId }, 'user joining gallery room');
-      socket.join(galleryId);
-
-      // Track user with a socket-count so multiple devices don't evict each other.
-      // roomKey is a Hash: { userId -> activeSocketCount }
-      const roomKey = `gallery:${galleryId}:users`;
-      await redis.hincrby(roomKey, userId, 1);
-      await redis.expire(roomKey, 3600);
     });
 
     socket.on('leave_gallery', async (galleryId: string) => {
-      log.info({ socketId: socket.id, userId, galleryId }, 'user leaving gallery room');
-      socket.leave(galleryId);
-      await leaveGalleryRoom(galleryId, userId);
+      try {
+        log.info({ socketId: socket.id, userId, galleryId }, 'user leaving gallery room');
+        requestedRooms.delete(galleryId);
+        socket.leave(galleryId);
+        if (countedRooms.delete(galleryId)) await leaveGalleryRoom(galleryId, userId);
+      } catch (err) {
+        log.error({ err, socketId: socket.id, userId, galleryId }, 'leave_gallery failed');
+      }
     });
 
-    socket.on('disconnect', async () => {
+    // 'disconnecting', not 'disconnect': by then the socket has left its rooms.
+    socket.on('disconnecting', async () => {
       log.info({ socketId: socket.id, userId }, 'user disconnected');
 
-      // Decrement socket count for every gallery this socket was in.
-      const rooms = Array.from(socket.rooms).filter(room => room !== socket.id);
-      for (const galleryId of rooms) {
-        await leaveGalleryRoom(galleryId, userId);
-        log.info({ userId, galleryId }, 'cleaned up user from gallery room');
-      }
+      const rooms = Array.from(countedRooms);
+      requestedRooms.clear();
+      countedRooms.clear();
+      const results = await Promise.allSettled(rooms.map(id => leaveGalleryRoom(id, userId)));
+      results.forEach((result, i) => {
+        if (result.status === 'rejected') {
+          log.error({ err: result.reason, userId, galleryId: rooms[i] }, 'failed to clean up gallery room');
+        }
+      });
     });
   });
 }
