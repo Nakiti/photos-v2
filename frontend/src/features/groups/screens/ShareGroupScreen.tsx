@@ -25,7 +25,10 @@ const ShareGroupScreen = () => {
   const [loadingLink, setLoadingLink] = useState(true);
 
   useEffect(() => {
-    if (!groupId) return;
+    if (!groupId) {
+      setLoadingLink(false);
+      return;
+    }
     getGroupShareLink(groupId)
       .then(setShareLink)
       .catch(() => {}) // keep fallback URL on error

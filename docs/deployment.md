@@ -45,7 +45,7 @@ if `NODE_ENV` or `JWT_SECRET` are missing (see `config/config.ts`).
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_REGION` / `AWS_S3_BUCKET` | ✅ | S3 media storage. Inject via a secrets manager; never bake into the image. |
 | `CLOUDFRONT_BASE_URL` | optional | Stable CDN URLs; falls back to direct S3 URLs if unset. |
 | `FIREBASE_SERVICE_ACCOUNT_JSON` | prod-preferred | **base64** of the service-account JSON. Preferred over `FIREBASE_SERVICE_ACCOUNT_PATH` (no file to mount). Falls back to ADC if neither is set. |
-| `EMAIL_SMTP_HOST` / `EMAIL_SMTP_PORT` / `EMAIL_SMTP_SECURE` / `EMAIL_FROM` | ✅ (prod) | Password reset email. Port `587` with `EMAIL_SMTP_SECURE=false` (STARTTLS), or `465` with `true`. |
+| `EMAIL_SMTP_HOST` / `EMAIL_SMTP_PORT` / `EMAIL_SMTP_SECURE` / `EMAIL_FROM` | ✅ (prod) | Password reset email. Port `587` with `EMAIL_SMTP_SECURE=false` (STARTTLS), or `465` with `true`. If missing, the API runs but no codes are delivered; it logs an error at startup. |
 | `EMAIL_SMTP_USER` / `EMAIL_SMTP_PASS` | ✅ (prod) | SMTP credentials. Inject via a secrets manager. |
 | `IOS_TEAM_ID` / `ANDROID_SHA256_CERT` | ✅ for invite links | Served in the `/.well-known` association files. `ANDROID_SHA256_CERT` takes a comma-separated list: include the Play app-signing key and the upload key. |
 | `IOS_BUNDLE_ID` / `ANDROID_PACKAGE` | optional | Default to `com.nikhilakiti.photos`. |

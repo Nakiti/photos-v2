@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../libs/redis.js', () => ({
-  redis: { incr: vi.fn(), expire: vi.fn(), ttl: vi.fn() },
+  redis: { eval: vi.fn() },
 }));
 
 import { redis } from '../../libs/redis.js';
@@ -39,51 +39,74 @@ beforeEach(() => {
 });
 
 describe('authRateLimit', () => {
-  it('allows a request under the limit and sets the window expiry on the first hit', async () => {
-    mockRedis.incr.mockResolvedValue(1);
-    mockRedis.expire.mockResolvedValue(1);
+  const keysUsed = () => mockRedis.eval.mock.calls.map((call: any[]) => call[2]);
+
+  it('allows a request under the limits, passing the window length', async () => {
+    mockRedis.eval.mockResolvedValue([1, 900]);
     const { req, res } = makeReqRes();
     const next = vi.fn();
 
-    await authRateLimit(req, res, next);
+    await authRateLimit('register')(req, res, next);
 
     expect(next).toHaveBeenCalledOnce();
-    expect(mockRedis.expire).toHaveBeenCalledWith('auth:ratelimit:1.2.3.4', 15 * 60);
+    expect(mockRedis.eval.mock.calls[0][3]).toBe(String(15 * 60));
     expect(res.statusCode).toBe(200);
   });
 
   it('keys by req.ip (trust-proxy-derived), not the raw X-Forwarded-For header', async () => {
-    mockRedis.incr.mockResolvedValue(1);
-    mockRedis.expire.mockResolvedValue(1);
+    mockRedis.eval.mockResolvedValue([1, 900]);
     // A spoofed header must be ignored; req.ip is what Express derives via trust proxy.
     const { req, res } = makeReqRes({ ip: '9.9.9.9', headers: { 'x-forwarded-for': '6.6.6.6' } });
-    const next = vi.fn();
 
-    await authRateLimit(req, res, next);
+    await authRateLimit('refresh')(req, res, vi.fn());
 
-    expect(mockRedis.incr).toHaveBeenCalledWith('auth:ratelimit:9.9.9.9');
+    expect(keysUsed()).toEqual(['auth:ratelimit:refresh:ip:9.9.9.9']);
   });
 
-  it('returns 429 with Retry-After once the limit is exceeded', async () => {
-    mockRedis.incr.mockResolvedValue(11);
-    mockRedis.ttl.mockResolvedValue(300);
-    const { req, res } = makeReqRes();
+  it('hashes the email in keys, ignoring its case', async () => {
+    mockRedis.eval.mockResolvedValue([1, 900]);
+    for (const email of ['A@Example.com', 'a@example.com']) {
+      const { req, res } = makeReqRes({ body: { email } });
+      await authRateLimit('forgot')(req, res, vi.fn());
+    }
+
+    const [ip1, email1, ip2, email2] = keysUsed();
+    expect(ip1).toBe(ip2);
+    expect(email1).toMatch(/^auth:ratelimit:forgot:email:[0-9a-f]{64}$/);
+    expect(email1).toBe(email2);
+  });
+
+  it.each([undefined, {}, { email: ['a@example.com'] }])('still applies the per-IP limit to body %j', async (body) => {
+    mockRedis.eval.mockResolvedValue([1, 900]);
+    const { req, res } = makeReqRes({ body });
     const next = vi.fn();
 
-    await authRateLimit(req, res, next);
+    await authRateLimit('login')(req, res, next);
+
+    expect(keysUsed()).toEqual(['auth:ratelimit:login:ip:1.2.3.4']);
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it('returns 429 with Retry-After over the per-IP cap, without using up the per-email limit', async () => {
+    mockRedis.eval.mockResolvedValue([100_000, 300]);
+    const { req, res } = makeReqRes({ body: { email: 'a@example.com' } });
+    const next = vi.fn();
+
+    await authRateLimit('forgot')(req, res, next);
 
     expect(next).not.toHaveBeenCalled();
+    expect(mockRedis.eval).toHaveBeenCalledTimes(1);
     expect(res.statusCode).toBe(429);
     expect(res.headers['Retry-After']).toBe('300');
     expect(res.body.retryAfterSeconds).toBe(300);
   });
 
   it('fails CLOSED (503) when Redis throws — does not call next', async () => {
-    mockRedis.incr.mockRejectedValue(new Error('ECONNREFUSED'));
+    mockRedis.eval.mockRejectedValue(new Error('ECONNREFUSED'));
     const { req, res } = makeReqRes();
     const next = vi.fn();
 
-    await authRateLimit(req, res, next);
+    await authRateLimit('login')(req, res, next);
 
     expect(next).not.toHaveBeenCalled();
     expect(res.statusCode).toBe(503);
