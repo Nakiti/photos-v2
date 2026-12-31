@@ -1,5 +1,6 @@
 import { Database, Q } from '@nozbe/watermelondb';
 import RNFS from 'react-native-fs';
+import Gallery from '../db/models/Gallery';
 import Photo from '../db/models/Photo';
 import PhotoTag from '../db/models/PhotoTag';
 import PhotoAttempt from '../db/models/PhotoAttempt';
@@ -36,10 +37,19 @@ export const discardUnsyncedPhoto = async (database: Database, photoId: string):
     const attempts = await database.collections
       .get<PhotoAttempt>('photo_attempts').query(Q.where('photo_id', photoId)).fetch();
 
+    // An upload that got as far as an S3 key may have been saved by the server even
+    // though it failed here, and sync skipped it because of this row. Drop the
+    // cursor so the next sync is a full one and shows the photo if it exists.
+    const galleries = photo.s3Key
+      ? await database.collections
+          .get<Gallery>('galleries').query(Q.where('id', photo.galleryId)).fetch()
+      : [];
+
     const uris = [photo.localUri, photo.localThumbnailUri];
     await database.batch(
       ...tags.map(t => t.prepareDestroyPermanently()),
       ...attempts.map(a => a.prepareDestroyPermanently()),
+      ...galleries.map(g => g.prepareUpdate(r => { r.photosSyncCursor = null; })),
       photo.prepareDestroyPermanently(),
     );
     return uris;

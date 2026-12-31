@@ -36,6 +36,7 @@ export default class Gallery extends Model {
   @text('last_uploaded_by_name') lastUploadedByName?: string;
   @date('last_viewed_at') lastViewedAt?: number;
   @field('last_viewed_photo_count') lastViewedPhotoCount?: number;
+  @field('photos_sync_cursor') photosSyncCursor?: string | null;
   @readonly @date('created_at') createdAt!: number;
   @readonly @date('updated_at') updatedAt!: number;
 

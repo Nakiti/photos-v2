@@ -84,7 +84,7 @@ export async function listPhotos(galleryId: string, page: number, limit: number,
   const [items, total] = await Promise.all([
     prisma.photo.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: {
         id: true,
         s3Key: true,
@@ -137,6 +137,104 @@ export async function getDeletedPhotoIdsSince(galleryId: string, since: string) 
     select: { id: true },
   });
   return photos.map((p) => p.id);
+}
+
+export class InvalidCursorError extends Error {
+  constructor() {
+    super('Invalid cursor');
+    this.name = 'InvalidCursorError';
+  }
+}
+
+// Rows become visible at commit, slightly after their updatedAt was assigned. The
+// cursor handed out at the end of a sync therefore trails the sync's start by this
+// much, so late commits are re-read next time. Clients apply changes idempotently.
+const CHANGES_OVERLAP_MS = 10_000;
+
+interface ChangesCursor {
+  updatedAt: number;
+  id: string;
+  // Set only between pages of one sync: when that sync read its first page.
+  startedAt?: number;
+}
+
+function encodeChangesCursor({ updatedAt, id, startedAt }: ChangesCursor): string {
+  return Buffer.from(JSON.stringify([updatedAt, id, startedAt ?? null])).toString('base64url');
+}
+
+function decodeChangesCursor(cursor: string): ChangesCursor {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+  } catch {
+    throw new InvalidCursorError();
+  }
+  const isTimestamp = (v: unknown): v is number =>
+    Number.isSafeInteger(v) && (v as number) >= 0 && (v as number) <= 253402300799999; // year 9999
+  if (!Array.isArray(parsed) || parsed.length !== 3) throw new InvalidCursorError();
+  const [updatedAt, id, startedAt] = parsed;
+  if (!isTimestamp(updatedAt) || typeof id !== 'string' || (startedAt !== null && !isTimestamp(startedAt))) {
+    throw new InvalidCursorError();
+  }
+  return { updatedAt, id, ...(startedAt !== null ? { startedAt } : {}) };
+}
+
+/**
+ * Returns everything that changed in a gallery after `cursor` (created, re-tagged,
+ * deleted), oldest change first. Without a cursor it starts from the beginning.
+ * Pass `nextCursor` back until `hasMore` is false, then keep it for the next sync.
+ */
+export async function listPhotoChanges(galleryId: string, userId: string, cursor: string | undefined, limit: number) {
+  const now = Date.now();
+  const after = cursor !== undefined ? decodeChangesCursor(cursor) : undefined;
+  const startedAt = after?.startedAt ?? now;
+
+  const [gallery, membership] = await Promise.all([
+    prisma.gallery.findUnique({ where: { id: galleryId }, select: { ownerId: true } }),
+    prisma.membership.findFirst({ where: { galleryId, userId }, select: { role: true } }),
+  ]);
+  const canSeeAll = gallery?.ownerId === userId || membership?.role === 'ADMIN';
+
+  const where: any = { galleryId };
+  if (!canSeeAll) where.visible = 'VISIBLE';
+  if (after) {
+    const updatedAt = new Date(after.updatedAt);
+    where.OR = [{ updatedAt: { gt: updatedAt } }, { updatedAt, id: { gt: after.id } }];
+  }
+
+  const rows = await prisma.photo.findMany({
+    where,
+    orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+    select: {
+      ...PHOTO_SELECT,
+      updatedAt: true,
+      deletedAt: true,
+      photoTags: { select: { tagId: true, tag: { select: { id: true, name: true, color: true } } } },
+    },
+    take: limit + 1,
+  });
+
+  const hasMore = rows.length > limit;
+  const page = hasMore ? rows.slice(0, limit) : rows;
+  const last = page[page.length - 1];
+
+  let next: ChangesCursor;
+  if (last && hasMore) {
+    next = { updatedAt: last.updatedAt.getTime(), id: last.id, startedAt };
+  } else {
+    const end = last
+      ? { updatedAt: last.updatedAt.getTime(), id: last.id }
+      : { updatedAt: after?.updatedAt ?? 0, id: after?.id ?? '' };
+    const overlapFrom = Math.max(0, startedAt - CHANGES_OVERLAP_MS);
+    next = end.updatedAt > overlapFrom ? { updatedAt: overlapFrom, id: '' } : end;
+  }
+
+  return {
+    photos: page.filter((p) => p.deletedAt === null).map(({ deletedAt: _deletedAt, ...p }) => withCloudFrontUrls(p)),
+    deletedIds: page.filter((p) => p.deletedAt !== null).map((p) => p.id),
+    nextCursor: encodeChangesCursor(next),
+    hasMore,
+  };
 }
 
 const PRESIGN_URL_TTL_SECONDS = 900; // 15 minutes

@@ -1,8 +1,8 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
 export const mySchema = appSchema({
-  // Version 37: last_viewed_at + last_viewed_photo_count on galleries (local-only, tracks unseen count)
-  version: 38,
+  // Version 39: photos_sync_cursor on galleries (local-only, server-issued photo sync position)
+  version: 39,
   tables: [
     tableSchema({
       name: 'users',
@@ -43,6 +43,7 @@ export const mySchema = appSchema({
         { name: 'last_uploaded_by_name', type: 'string', isOptional: true },
         { name: 'last_viewed_at', type: 'number', isOptional: true },
         { name: 'last_viewed_photo_count', type: 'number', isOptional: true },
+        { name: 'photos_sync_cursor', type: 'string', isOptional: true },
         { name: 'created_at', type: 'number' },
         { name: 'updated_at', type: 'number' },
       ],

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { isAuthenticated } from '../../../middleware/auth.middleware.js';
-import { getPhotosForGallery, getPhotoIdsForSync, requestPresignedUrl, checkPresignRateLimit, confirmPhotoUpload, deletePhoto, getPhotoLikeStatus, likePhoto, unlikePhoto, getDeletedPhotoIds, getLikedPhotoIds } from './photos.controller.js';
+import { getPhotosForGallery, getPhotoIdsForSync, getPhotoChanges, requestPresignedUrl, checkPresignRateLimit, confirmPhotoUpload, deletePhoto, getPhotoLikeStatus, likePhoto, unlikePhoto, getDeletedPhotoIds, getLikedPhotoIds } from './photos.controller.js';
 import photoTagsRoutes from './photoTags/photoTags.routes.js';
 
 // This router is merged into the galleries router, so the path is relative.
@@ -22,6 +22,15 @@ router.get('/', isAuthenticated, getPhotosForGallery);
  * @access Private (must be a member of the gallery)
  */
 router.get('/sync', isAuthenticated, getPhotoIdsForSync);
+
+/**
+ * @route GET /api/v1/galleries/:galleryId/photos/changes?cursor=&limit=
+ * @description Incremental sync feed. Replaces `/sync`, `/deleted-since` and `?since=`,
+ * which stay available for app versions that still call them.
+ * @access Private (must be a member of the gallery)
+ */
+router.get('/changes', isAuthenticated, getPhotoChanges);
+
 router.get('/deleted-since', isAuthenticated, getDeletedPhotoIds);
 router.get('/liked', isAuthenticated, getLikedPhotoIds);
 

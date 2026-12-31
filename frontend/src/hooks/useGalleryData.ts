@@ -9,10 +9,11 @@ import { syncGalleries, syncGalleryDetails } from '../services/sync/gallery.sync
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createGallery, getGalleryDetails } from '../services/api/gallery.service';
 import { UpdateGalleryRequest } from '../types/gallery.types';
-import { fetchPhotoIdsForSync, fetchPhotos, fetchDeletedPhotoIds, deletePhoto, getLikedPhotoIds } from '../services/api/photos.service';
+import { deletePhoto } from '../services/api/photos.service';
 import { getRateLimitState } from '../services/api/gallery.service';
-import { syncPhotos, reconcileDeletedPhotos, reconcileDeletedPhotosSince, syncLikedStatus } from '../services/sync/photos.sync';
 import { discardUnsyncedPhoto } from '../services/localPhoto.service';
+import { syncGalleryPhotos } from '../services/sync/galleryPhotos.sync';
+import { observeRecord } from '../db/observeRecord';
 import Photo from '../db/models/Photo';
 import { CreateGalleryRequest } from '../services/api/gallery.service';
 
@@ -121,7 +122,7 @@ export const useLocalGallery = (
     }
 
     const galleryCollection = database.collections.get<Gallery>('galleries');
-    const gallerySub = galleryCollection.findAndObserve(galleryId).subscribe(setGallery);
+    const gallerySub = observeRecord(galleryCollection, galleryId, setGallery);
 
     const photosCollection = database.collections.get<Photo>('photos');
     const conditions = [Q.where('gallery_id', galleryId)] as any[];
@@ -142,11 +143,6 @@ export const useLocalGallery = (
 
   return { gallery, photos };
 };
-
-// Module-level cache: survives component re-mounts within the same app session.
-// Keyed by galleryId → timestamp of last successful deletion reconciliation (ms).
-// Avoids re-running the expensive full-ID fetch on every gallery navigation.
-const reconciliationCache = new Map<string, number>();
 
 /**
  * Hook to get a live, observable record for a *single* gallery AND its photos.
@@ -177,7 +173,7 @@ export const useGallery = (galleryId: string | null, options?: { tagId?: string 
     }
 
     const galleryCollection = database.collections.get<Gallery>('galleries');
-    const gallerySubscription = galleryCollection.findAndObserve(galleryId).subscribe(setGallery);
+    const gallerySubscription = observeRecord(galleryCollection, galleryId, setGallery);
 
     const photosCollection = database.collections.get<Photo>('photos');
     const conditions = [Q.where('gallery_id', galleryId)] as any[];
@@ -242,52 +238,8 @@ export const useGallery = (galleryId: string | null, options?: { tagId?: string 
     queryFn: async () => {
       if (!galleryId) return null;
 
-      const photosCollection = database.collections.get<Photo>('photos');
-      const latestLocalPhoto = await photosCollection
-        .query(
-          Q.where('gallery_id', galleryId),
-          Q.where('status', 'synced'),
-          Q.sortBy('created_at', Q.desc),
-          Q.take(1),
-        )
-        .fetch();
-
-      const lastSyncedTimestamp = latestLocalPhoto[0]?.createdAt;
-
-      // Subtract a 5-second overlap buffer so near-simultaneous uploads whose
-      // server createdAt is slightly earlier than the cursor are never missed.
-      // syncPhotos handles duplicates idempotently so re-fetching a few photos is harmless.
-      const since = lastSyncedTimestamp ? lastSyncedTimestamp - 5000 : undefined;
-
-      const lastReconciledAt = reconciliationCache.get(galleryId) ?? 0;
-      const needsReconciliation = lastReconciledAt === 0;
-      const isDeltaReconciliation = !needsReconciliation;
-
-      const [newPhotos, reconciliationData] = await Promise.all([
-        fetchPhotos(galleryId, since),
-        needsReconciliation
-          ? fetchPhotoIdsForSync(galleryId)
-          : fetchDeletedPhotoIds(galleryId, lastReconciledAt),
-      ]);
-
-      console.log(
-        `[Cloud][Gallery ${galleryId}] photos=${newPhotos.length} reconcile=${needsReconciliation} delta=${isDeltaReconciliation}`,
-      );
-
-      await syncPhotos(database, newPhotos);
-
-      const now = Date.now();
-      if (needsReconciliation) {
-        await reconcileDeletedPhotos(database, galleryId, reconciliationData as string[]);
-      } else {
-        await reconcileDeletedPhotosSince(database, galleryId, reconciliationData as string[]);
-      }
-      reconciliationCache.set(galleryId, now);
-
-      const likedIds = await getLikedPhotoIds(galleryId);
-      await syncLikedStatus(database, galleryId, likedIds);
-
-      return newPhotos.length;
+      await syncGalleryPhotos(database, galleryId);
+      return true;
     },
     enabled: !!galleryId,
     refetchOnWindowFocus: true,

@@ -78,7 +78,14 @@ export async function deleteTag(galleryId: string, tagId: string) {
     select: { id: true },
   });
   if (!existing) return false;
-  await prisma.tag.delete({ where: { id: tagId } });
+  await prisma.$transaction([
+    // Must run first: the delete cascades to the PhotoTag rows this matches on.
+    prisma.photo.updateMany({
+      where: { galleryId, photoTags: { some: { tagId } } },
+      data: { updatedAt: new Date() },
+    }),
+    prisma.tag.delete({ where: { id: tagId } }),
+  ]);
   return true;
 }
 
