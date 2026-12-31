@@ -145,15 +145,10 @@ Runs on pushes to `main` and all PRs, on Node 22.
 |-----|---------|-------|
 | **backend** | ✅ blocking | `npm ci` → `prisma generate` → `npm run typecheck` → `npm test` |
 | **backend-audit** | advisory (`continue-on-error`) | `npm audit --omit=dev` — tighten to blocking once HARD-7 is resolved |
-| **frontend** | advisory (`continue-on-error`) | `npm ci` → `tsc --noEmit` → `npm run lint` → `npm test` |
+| **frontend** | ✅ blocking | `npm ci` → `tsc --noEmit` → `npm run lint` → `npm test` |
 
-The frontend job is advisory because of known pre-existing issues (the
-untracked member-invite screen leaves 2 type errors, and there is a backlog of
-~104 lint errors). Lint itself runs correctly under Node 22; the previous
-"crash" was only Node 16 lacking `structuredClone`.
-
-**Recommended branch protection:** require the **backend** check; treat the
-advisory jobs as informational until their underlying issues are cleared.
+**Recommended branch protection:** require the **backend** and **frontend** checks.
+GitHub does not enforce them until this is set up.
 
 ---
 

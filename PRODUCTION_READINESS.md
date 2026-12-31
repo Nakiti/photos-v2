@@ -28,6 +28,29 @@ However, the application **cannot be deployed as-is**, and several user-facing f
 
 ---
 
+## Launch update (2026-12-31)
+
+A second audit looked for unfinished features. Its fixes are in pull requests #11–#26.
+
+**Done**
+- [x] Password reset checks the email and limits attempts; auth rate limits are separate per action.
+- [x] Member permissions are enforced, and owners can't be removed or leave.
+- [x] Account deletion, reporting, blocking, and removal of stored files.
+- [x] Member management, search, join codes and invite previews in the app.
+- [x] Notifications list, push token ownership, mute, and the Android 13 prompt.
+- [x] Simultaneous uploads to one gallery no longer fail with database deadlocks.
+- [x] The backend uses one database connection pool instead of 20.
+- [x] iOS and Android release settings; frontend CI is blocking.
+
+**Still open**
+- [ ] Everything under "What you must supply" and "Known gaps" in `docs/release.md`.
+- [ ] Nothing has been tested on a real phone, or against real S3, Firebase or email.
+- [ ] Event galleries have no creation screen.
+- [ ] Admins can't be demoted, and a leaked join code or link can't be replaced.
+- [ ] 15 known package vulnerabilities (4 high, in Prisma's command-line tool) need major upgrades of `prisma`, `firebase-admin` and `bullmq`.
+
+---
+
 ## Infrastructure update (2026-12-31)
 
 Code and documentation only. Nothing below was applied to AWS, and the runbook has
@@ -43,7 +66,7 @@ not been rehearsed.
 **Still open**
 - [ ] No staging or production environment has been confirmed to exist, and the deploy workflow is not configured (`docs/deployment.md` §7).
 - [ ] The owner must supply the certificate, SMTP account, Apple Team ID and Android fingerprints.
-- [ ] `focal.app` must serve the `/.well-known` files over HTTPS, and the iOS app has no Associated Domains entitlement. Until then invite links do not open the iOS app.
+- [ ] `focal.app` must serve the `/.well-known` files over HTTPS, and Associated Domains must be enabled for the App ID in the Apple Developer portal. Until then invite links do not open the iOS app.
 - [ ] The S3 bucket settings (`docs/deployment.md` §11) must be applied and checked by hand.
 - [ ] Terraform state is local by default. Set up the remote backend in `versions.tf` before production.
 - [ ] Redis is a single node without snapshots. Losing it logs everyone out and drops queued jobs.
