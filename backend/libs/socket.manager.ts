@@ -89,6 +89,7 @@ export function initializeSocket(httpServer: http.Server) {
   io.on('connection', async (socket: Socket) => {
     const userId = (socket as any).userId;
     log.info({ socketId: socket.id, userId }, 'user connected');
+    // Lets the server address all of a user's sockets, on any instance.
     socket.join(userRoom(userId));
 
     // Rooms the client has asked to be in. Joining waits on a database check, so
@@ -237,6 +238,17 @@ export function disconnectUser(userId: string) {
     io.serverSideEmit('user_deleted', userId);
     io.in(userRoom(userId)).disconnectSockets(true);
     log.info({ userId }, 'disconnected deleted user');
+  }
+}
+
+/**
+ * Stops a user's connected devices receiving a gallery's events, once they are
+ * no longer a member. Membership is otherwise only checked when joining.
+ */
+export function removeUserFromGalleryRoom(userId: string, galleryId: string) {
+  if (io) {
+    io.in(userRoom(userId)).socketsLeave(galleryId);
+    log.info({ galleryId, userId }, 'removed user from gallery room');
   }
 }
 

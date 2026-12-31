@@ -42,6 +42,12 @@ const resolveAllowedOrigins = (env: string): string[] => {
   return ['*'];
 };
 
+// ANDROID_SHA256_CERT may list several fingerprints separated by commas: builds
+// installed from Play are signed with the Play app-signing key, others with the
+// upload key, and Android only verifies links for the ones listed.
+const parseFingerprints = (raw?: string): string[] =>
+  (raw ?? '').split(',').map(f => f.trim().toUpperCase()).filter(Boolean);
+
 const nodeEnv = getEnvVar('NODE_ENV');
 
 const config = {
@@ -59,9 +65,9 @@ const config = {
   // Deep link asset config — required for iOS Universal Links and Android App Links
   deepLink: {
     iosTeamId: process.env.IOS_TEAM_ID || '',
-    iosBundleId: process.env.IOS_BUNDLE_ID || 'com.focal.app',
-    androidPackage: process.env.ANDROID_PACKAGE || 'com.focal.app',
-    androidSha256Cert: process.env.ANDROID_SHA256_CERT || '',
+    iosBundleId: process.env.IOS_BUNDLE_ID || 'com.nikhilakiti.photos',
+    androidPackage: process.env.ANDROID_PACKAGE || 'com.nikhilakiti.photos',
+    androidSha256Certs: parseFingerprints(process.env.ANDROID_SHA256_CERT),
   },
   aws: {
     accessKeyId: process.env.AWS_ACCESS_KEY_ID,

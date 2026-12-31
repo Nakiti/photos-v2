@@ -28,12 +28,35 @@ However, the application **cannot be deployed as-is**, and several user-facing f
 
 ---
 
+## Infrastructure update (2026-12-31)
+
+Code and documentation only. Nothing below was applied to AWS, and the runbook has
+not been rehearsed.
+
+**Done in code**
+- [x] **Password reset email settings** are in Terraform (`smtp_*`, `email_from`), with the credentials in Secrets Manager. Before this, a deployed backend had no SMTP server configured.
+- [x] **Deep-link settings** are in Terraform. The backend's default app id is now the real one (`com.nikhilakiti.photos`, was `com.focal.app`), and several Android fingerprints are supported.
+- [x] **HTTPS** is required for `environment = "production"`. Other environments must set `allow_insecure_http` to serve plain HTTP.
+- [x] **Data safety:** RDS deletion protection, a final snapshot and a 30-day secret recovery window are on by default. Multi-AZ is on by default in production.
+- [x] **Deploy workflow** skips with a notice when AWS is not configured, instead of failing on every push to `main`.
+
+**Still open**
+- [ ] No staging or production environment has been confirmed to exist, and the deploy workflow is not configured (`docs/deployment.md` §7).
+- [ ] The owner must supply the certificate, SMTP account, Apple Team ID and Android fingerprints.
+- [ ] `focal.app` must serve the `/.well-known` files over HTTPS, and the iOS app has no Associated Domains entitlement. Until then invite links do not open the iOS app.
+- [ ] The S3 bucket settings (`docs/deployment.md` §11) must be applied and checked by hand.
+- [ ] Terraform state is local by default. Set up the remote backend in `versions.tf` before production.
+- [ ] Redis is a single node without snapshots. Losing it logs everyone out and drops queued jobs.
+- [ ] Terraform pins RDS MySQL 8.0. Check its AWS support end date and extended-support charges before creating production.
+
+---
+
 ## Phase 1 — System Overview
 
 **Stack**
 - **Backend:** Node.js (ESM, `"type": "module"`), TypeScript 5.9, Express 5, run via `tsx` (no compile step). Prisma 6 ORM → **MySQL** (`backend/prisma/schema.prisma:2`). Redis via `ioredis` (`backend/libs/redis.ts`). BullMQ background jobs + worker (`backend/libs/queue.ts`, `backend/src/workers/photo.worker.ts`). Socket.IO 4 with Redis adapter (`backend/libs/socket.manager.ts`). AWS S3 v3 presigned URLs + CloudFront (`backend/src/api/galleries/photos/photos.service.ts`). Firebase Admin for FCM (`backend/src/api/notifications/notifications.service.ts`). `pino` logging.
 - **Frontend:** React Native 0.81, React 19, WatermelonDB (SQLite offline cache), TanStack Query, Zustand, React Navigation, `react-native-keychain` for token storage, `react-native-vision-camera`, FCM.
-- **Deployment target:** **Undefined.** No Dockerfile, no `docker-compose`, no Terraform/IaC, no `.github/` CI. Backend listens on a hardcoded `:4000` (`backend/index.ts:17`).
+- **Deployment target (at audit time; now AWS ECS Fargate, see `infra/terraform`):** **Undefined.** No Dockerfile, no `docker-compose`, no Terraform/IaC, no `.github/` CI. Backend listens on a hardcoded `:4000` (`backend/index.ts:17`).
 
 **Intended behavior (from `docs/README.md`):** an offline-first photo-sharing app. Users create galleries/communities, capture photos that appear instantly (optimistic local write), which then upload directly to S3 via presigned PUT URLs (backend never proxies bytes), are served back via stable CloudFront URLs, and broadcast in real time to gallery members via Socket.IO. Push notifications via FCM. Permission model: owner / admin / member.
 
@@ -118,7 +141,8 @@ Severity: **Blocker** (cannot ship) · **High** (must fix before sustained prod 
   Evidence: `backend/libs/redis.ts:4-10` only read `REDIS_HOST`/`REDIS_PORT` — no password, no TLS, no `REDIS_URL`. Managed Redis (ElastiCache auth/TLS, Upstash, Redis Cloud) requires auth. (Note: `src/__tests__/setup.ts:7` set `REDIS_URL`, which the code never read — confirming the gap.) Redis is critical here (rate limiting, refresh tokens, socket adapter, BullMQ).
   **Fix:** `backend/libs/redis.ts` now builds the shared `redisConnection` (typed `RedisOptions`) via a `buildRedisOptions()` helper. It prefers **`REDIS_URL`** (parsed with `new URL()` → host/port/username/password; `rediss://` scheme → `tls: {}`; percent-encoded credentials decoded), and falls back to discrete vars `REDIS_HOST`/`REDIS_PORT`/`REDIS_USERNAME`/`REDIS_PASSWORD`/`REDIS_TLS=true`. Because that one object is shared by the main client, the BullMQ queue/worker, and the Socket.IO Redis adapter (pub/sub via `.duplicate()`), every Redis consumer inherits auth/TLS at once. Bare host/port with no auth still works for local dev (unchanged). Env vars added to `.env.example` and documented in `docs/deployment.md` §2. Covered by `src/__tests__/redis.config.test.ts` (5 tests: URL+creds no-TLS, `rediss://`→TLS, percent-decoding, discrete vars+TLS, local-dev default). Verified: **54/54 tests pass**, typecheck clean.
 
-- [ ] **MISSING-7 — No staging, migration, or rollback runbook** · **High** · Data / Deployment
+- [ ] **MISSING-7 — No staging, migration, or rollback runbook** · **High** · Data / Deployment · **PARTIAL (2026-12-31)**
+  **Done:** `docs/deployment.md` §12–13 covers staging, migrations, failed migrations and rollback, and the deploy workflow runs `migrate:deploy` before rolling the service. **Open:** no staging environment exists, the workflow has a single target, and the runbook has not been rehearsed.
   Evidence: no `prisma migrate deploy` in any script; no staging env; no documented migration order or rollback procedure. Schema changes (the working tree has an uncommitted `schema.prisma` change) would go straight to prod untested. Document and script the migration/rollback flow.
 
 - [x] **MISSING-8 — No general API rate limiting** · **Medium** · Security / Resilience · **FIXED (2026-06-18)**
@@ -132,12 +156,14 @@ Severity: **Blocker** (cannot ship) · **High** (must fix before sustained prod 
   Evidence: `backend/index.ts:30-36` handled only `SIGTERM`, disconnected Prisma, called `server.close()` but never `process.exit`, and did **not** drain the BullMQ worker, close the Socket.IO server, or quit Redis connections. No `SIGINT` handler. In-flight jobs/sockets could be dropped on deploy.
   **Fix:** rewrote shutdown into a single idempotent `shutdown(signal)` handler wired to **both `SIGTERM` and `SIGINT`** that drains in order: (1) `server.close()` (stop new HTTP), (2) new `closeSocket()` in `libs/socket.manager.ts` — closes the Socket.IO server (disconnecting clients) and quits the adapter pub/sub Redis clients (hoisted to module scope), (3) `worker.close()` (waits for the active BullMQ job) + `photoQueue.close()`, (4) `prisma.$disconnect()` + `redis.quit()`, then `process.exit(0)`. Repeated signals are ignored via a `shuttingDown` guard, and a 30s `unref`'d timeout force-exits (code 1) if any resource hangs. Verified under Node 22: `npm run typecheck` clean and **43/43 tests pass**.
 
-- [ ] **MISSING-11 — No DB backup/restore story; no S3 orphan cleanup** · **Medium** · Data
+- [ ] **MISSING-11 — No DB backup/restore story; no S3 orphan cleanup** · **Medium** · Data · **PARTIAL (2026-12-31)**
+  **Done:** Terraform keeps 7 days of automated backups plus a final snapshot. The restore procedure is in `docs/deployment.md` §14, and bucket settings and manual orphan cleanup are in §11. **Open:** no restore has been rehearsed and no orphan cleanup job exists. **Correction to the advice below:** do not add an age-based lifecycle rule. Uploads go straight to their final key, so it would delete real photos.
   Evidence: no documented backup schedule. `docs/README.md:171` itself flags that S3 objects orphaned before `/confirm` are never reclaimed and recommends an S3 lifecycle rule — not implemented. Document backups; add the lifecycle rule.
 
 ### 🟢 HARDENING — works but not production-grade
 
-- [ ] **HARD-1 — Live AWS credentials in working tree + weak JWT secret** · **High** · Security / Secrets
+- [ ] **HARD-1 — Live AWS credentials in working tree + weak JWT secret** · **High** · Security / Secrets · **STILL OPEN (2026-12-31): owner action needed**
+  The rotation has not been done, and only the owner can do it. Steps: `docs/deployment.md` §15. Environments built with `infra/terraform` use an IAM task role and a generated JWT secret, so they need neither development value.
   Evidence: `backend/.env` contains real-looking `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` (lines 7-8) and `JWT_SECRET=sercret-key` (line 5). Good news: `.env` is gitignored and **was never committed** (verified via `git log --all -- backend/.env`), and the Firebase service-account JSON in `backend/config/` is also gitignored and never committed. But the live AWS key sits in plaintext on disk and should be **rotated** regardless, the dev `JWT_SECRET` is trivially weak, and there is no secrets manager. Rotate the AWS key now; inject secrets via a manager/CI; enforce a strong `JWT_SECRET` (config already throws if unset — `config.ts:18`).
 
 - [x] **HARD-2 — Socket.IO CORS hardcoded to `*`** · **High** · Security · **FIXED (2026-06-19)**

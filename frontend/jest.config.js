@@ -9,6 +9,7 @@ module.exports = {
     'react-native-fs': '<rootDir>/src/__tests__/__mocks__/react-native-fs.ts',
     'react-native-image-resizer': '<rootDir>/src/__tests__/__mocks__/react-native-image-resizer.ts',
     '@react-native-community/netinfo': '<rootDir>/src/__tests__/__mocks__/netinfo.ts',
+    '@react-native-firebase/messaging': '<rootDir>/src/__tests__/__mocks__/firebase-messaging.ts',
     'socket\\.io-client': '<rootDir>/src/__tests__/__mocks__/socket-io-client.ts',
   },
   setupFiles: ['<rootDir>/src/__tests__/setup.ts'],

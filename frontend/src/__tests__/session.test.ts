@@ -1,4 +1,5 @@
 import axios from 'axios';
+import messaging from '@react-native-firebase/messaging';
 
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 jest.mock('react-native-keychain', () => {
@@ -74,6 +75,14 @@ describe('token refresh', () => {
     expect(queryClient.getQueryData(['cached'])).toBeUndefined();
     expect(mockSocket.disconnect).toHaveBeenCalled();
     expect(keychain.size).toBe(0);
+  });
+
+  it('invalidates the push token on a forced logout, even if that fails', async () => {
+    post.mockRejectedValue(httpError(401));
+    (messaging().deleteToken as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+    await expect(apiClient.get('/a')).rejects.toBeDefined();
+    expect(messaging().deleteToken).toHaveBeenCalledTimes(1);
+    expect(auth().isAuthenticated).toBe(false);
   });
 
   it('does not restore a session that ended while refreshing', async () => {

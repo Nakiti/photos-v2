@@ -1,9 +1,11 @@
 import { View, Text, TouchableOpacity, StyleSheet, SafeAreaView } from "react-native";
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useNavigation } from "@react-navigation/native";
+import { useUnreadNotificationCount } from "../../../hooks/useNotificationData";
 
 const GalleriesHeader = () => {
   const navigation = useNavigation();
+  const unreadCount = useUnreadNotificationCount();
 
   return (
     <View style={styles.root}>
@@ -11,6 +13,17 @@ const GalleriesHeader = () => {
         <View style={styles.container}>
           <Text style={styles.title}>Galleries</Text>
           <View style={styles.actionsRow}>
+            <TouchableOpacity
+              style={styles.iconButton}
+              onPress={() => (navigation as any).navigate("Notifications")}
+              activeOpacity={0.5}
+              accessibilityRole="button"
+              accessibilityLabel={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
+            >
+              <Ionicons name="notifications-outline" size={18} color="#3A3A3A" />
+              {unreadCount > 0 && <View style={styles.unreadDot} />}
+            </TouchableOpacity>
+
             <TouchableOpacity
               style={styles.iconButton}
               onPress={() => (navigation as any).navigate("JoinFlow", { screen: "ScanJoin" })}
@@ -71,6 +84,17 @@ const styles = StyleSheet.create({
     backgroundColor: "#EFEFEF",
     alignItems: "center",
     justifyContent: "center",
+  },
+  unreadDot: {
+    position: "absolute",
+    top: 7,
+    right: 7,
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: "#EFEFEF",
+    backgroundColor: "#007AFF",
   },
   iconButtonPrimary: {
     backgroundColor: "#111111",

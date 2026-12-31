@@ -19,6 +19,7 @@ import RootStack from './src/navigation/RootStack';
 import { useAuth } from './src/hooks/useAuth';
 import { usePhotoUploadQueue } from './src/hooks/usePhotoData';
 import { useSocketEvents } from './src/hooks/useSocketEvents';
+import { usePushNotifications } from './src/hooks/usePushNotifications';
 import messaging from '@react-native-firebase/messaging';
 import * as Sentry from '@sentry/react-native';
 import ErrorBoundary from './src/components/ErrorBoundary';
@@ -71,6 +72,9 @@ function AppContent() {
 
   // Global socket event handlers - must be mounted for live updates
   useSocketEvents();
+
+  // Push token refresh and foreground pushes
+  usePushNotifications();
 
   // Photo upload queue processor
   usePhotoUploadQueue();

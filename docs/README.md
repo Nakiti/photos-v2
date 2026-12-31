@@ -171,7 +171,7 @@ The backend generates a short-lived signed URL; the client PUTs image bytes dire
 
 **Pro**: Saves substantial server bandwidth and compute costs at scale. Upload speed is limited by S3's infrastructure, not your server.
 
-**Con**: Creates a two-phase commit problem. If the client uploads successfully but crashes before calling `/confirm`, the object is orphaned in S3. The codebase mitigates this with idempotency on `s3Key` and cleanup on confirm failure, but objects orphaned before the PUT completes are never recovered. A S3 lifecycle rule to expire objects in `photos/` older than 24h that aren't referenced in the DB is the standard mitigation.
+**Con**: Creates a two-phase commit problem. If the client uploads successfully but crashes before calling `/confirm`, the object is orphaned in S3. The codebase mitigates this with idempotency on `s3Key` and cleanup on confirm failure, but objects orphaned before the PUT completes are never recovered. Do **not** clean these up with an age-based S3 lifecycle rule on `photos/`: S3 can't tell which objects the DB references, and uploads go straight to their final keys, so the rule would delete real photos. See `docs/deployment.md` §11.
 
 ---
 

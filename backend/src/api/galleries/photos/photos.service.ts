@@ -637,36 +637,42 @@ export async function likePhoto(userId: string, galleryId: string, photoId: stri
   if (!membership) throw new Error('Forbidden');
 
   const photo = await prisma.photo.findFirst({
-    where: { id: photoId, galleryId },
+    where: { id: photoId, galleryId, deletedAt: null },
     select: { id: true, uploaderId: true, thumbnailUrl: true },
   });
   if (!photo) throw new Error('Not found');
 
-  await prisma.photoLike.upsert({
-    where: { photoId_userId: { photoId, userId } },
-    update: {},
-    create: { photoId, userId },
+  const { count: newLikes } = await prisma.photoLike.createMany({
+    data: [{ photoId, userId }],
+    skipDuplicates: true,
   });
 
   const likeCount = await prisma.photoLike.count({ where: { photoId } });
 
-  // Notify the photo uploader (not if they liked their own photo or deleted their account)
-  if (photo.uploaderId && photo.uploaderId !== userId) {
+  // Notify the photo uploader (not if they liked their own photo, had already liked it,
+  // or deleted their account)
+  if (newLikes > 0 && photo.uploaderId && photo.uploaderId !== userId) {
     const liker = await prisma.user.findUnique({
       where: { id: userId },
       select: { name: true, handle: true },
     });
     const likerName = liker?.name || liker?.handle || 'Someone';
 
-    // Always create an in-app notification record
-    await createNotificationRecord(
-      photo.uploaderId,
-      userId,
-      'LIKE',
-      { likerName, thumbnailUrl: photo.thumbnailUrl, galleryId },
-      photoId,
-      'photo'
-    );
+    // One in-app notification per user per photo, even after unliking and liking again
+    const existing = await prisma.notification.findFirst({
+      where: { recipientId: photo.uploaderId, actorId: userId, type: 'LIKE', referenceId: photoId },
+      select: { id: true },
+    });
+    if (!existing) {
+      await createNotificationRecord(
+        photo.uploaderId,
+        userId,
+        'LIKE',
+        { likerName, thumbnailUrl: photo.thumbnailUrl, galleryId },
+        photoId,
+        'photo'
+      );
+    }
 
     // Dedup: only send push notification once per user per photo per hour
     const dedupKey = `like:notif:${photoId}:${userId}`;

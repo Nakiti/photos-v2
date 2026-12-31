@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { 
   View, 
   Text, 
@@ -6,31 +6,24 @@ import {
   TouchableOpacity, 
   SafeAreaView, 
   ActivityIndicator,
-  ScrollView
+  ScrollView,
+  RefreshControl
 } from 'react-native';
 import FastImage from 'react-native-fast-image';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useNavigation } from '@react-navigation/native';
-import { useNotifications, useMarkNotificationAsRead, EnrichedNotification } from '../../../hooks/useNotificationData';
-import Notification from '../../../db/models/Notification';
+import { useDatabase } from '@nozbe/watermelondb/react';
+import {
+  useNotifications,
+  useMarkNotificationAsRead,
+  useMarkAllNotificationsAsRead,
+  EnrichedNotification,
+} from '../../../hooks/useNotificationData';
+import Photo from '../../../db/models/Photo';
+import { formatTimestamp, getNotificationTarget, parseNotificationData } from '../notificationHelpers';
 
 // --- Types ---
 type NotificationType = 'LIKE' | 'COMMENT' | 'INVITE' | 'SYSTEM';
-
-// --- Helpers ---
-const formatTimestamp = (timestamp: number): string => {
-  const now = Date.now();
-  const diff = now - timestamp;
-  const seconds = Math.floor(diff / 1000);
-  const minutes = Math.floor(seconds / 60);
-  const hours = Math.floor(minutes / 60);
-  const days = Math.floor(hours / 24);
-
-  if (days > 0) return `${days}d`;
-  if (hours > 0) return `${hours}h`;
-  if (minutes > 0) return `${minutes}m`;
-  return 'now';
-};
 
 // --- Components ---
 
@@ -38,18 +31,29 @@ const NotificationItem = ({ item }: { item: EnrichedNotification }) => {
     const { mutate: markAsRead } = useMarkNotificationAsRead();
     const notification = item.notification;
     const actor = item.actor;
-    const isInvite = notification.type === 'INVITE';
-    
-    // Parse notification data
-    const notificationData = notification.data ? JSON.parse(notification.data) : null;
-    const galleryName = notificationData?.galleryName;
-    const previewText = notificationData?.previewText;
-    const thumbnailUrl = notificationData?.thumbnailUrl;
+    const navigation = useNavigation<any>();
+    const database = useDatabase();
 
-    const handlePress = () => {
+    // Parse notification data
+    const notificationData = parseNotificationData(notification.data);
+    const galleryName = notificationData.galleryName;
+    const previewText = notificationData.previewText;
+    const thumbnailUrl = notificationData.thumbnailUrl;
+
+    const handlePress = async () => {
         if (!notification.isRead) {
             markAsRead(notification.id);
         }
+
+        let target = getNotificationTarget(notification);
+        if (target?.screen === 'SingleImage') {
+            // The photo viewer only shows photos stored on this device. If this one
+            // isn't (deleted, or not synced yet), open its gallery, which syncs.
+            const { galleryId, initialPhotoId } = target.params;
+            const photo = await database.collections.get<Photo>('photos').find(initialPhotoId).catch(() => null);
+            if (!photo) target = { screen: 'Gallery', params: { galleryId } };
+        }
+        if (target) navigation.navigate('Gallery', target);
     };
     
     // Helper to render content based on type
@@ -118,18 +122,6 @@ const NotificationItem = ({ item }: { item: EnrichedNotification }) => {
             <View style={styles.center}>
                 {renderContent()}
                 <Text style={styles.timestamp}>{formatTimestamp(notification.createdAt)}</Text>
-                
-                {/* Action Buttons for Invites */}
-                {isInvite && (
-                    <View style={styles.actionsRow}>
-                        <TouchableOpacity style={styles.acceptBtn}>
-                            <Text style={styles.acceptText}>Accept</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity style={styles.declineBtn}>
-                            <Text style={styles.declineText}>Delete</Text>
-                        </TouchableOpacity>
-                    </View>
-                )}
             </View>
 
             {/* 3. Right Side (Thumbnail or Dot) */}
@@ -139,7 +131,7 @@ const NotificationItem = ({ item }: { item: EnrichedNotification }) => {
                         source={{ uri: thumbnailUrl }} 
                         style={styles.thumbnail} 
                     />
-                ) : !notification.isRead && !isInvite ? (
+                ) : !notification.isRead ? (
                     <View style={styles.blueDot} />
                 ) : null}
             </View>
@@ -170,9 +162,19 @@ const getIconColor = (type: NotificationType) => {
 
 // --- Main Screen ---
 const NotificationHubScreen = () => {
-    const navigation = useNavigation();
-    const { notifications, isLoading, isSyncing } = useNotifications();
-    
+    const { notifications, isLoading, refetch } = useNotifications();
+    const { mutate: markAllAsRead, isPending: isMarkingAll } = useMarkAllNotificationsAsRead();
+
+    // Opening the screen always checks for new notifications
+    useEffect(() => { refetch(); }, [refetch]);
+
+    const [refreshing, setRefreshing] = useState(false);
+    const onRefresh = async () => {
+        setRefreshing(true);
+        await refetch();
+        setRefreshing(false);
+    };
+
     // Grouping Logic (Simple Split)
     const newNotifications = useMemo(() => 
         notifications.filter(n => !n.notification.isRead),
@@ -198,11 +200,25 @@ const NotificationHubScreen = () => {
     return (
         <View style={styles.root}>
             <SafeAreaView style={styles.safeArea}>
-                <ScrollView contentContainerStyle={styles.scrollContent}>
+                <ScrollView
+                    contentContainerStyle={styles.scrollContent}
+                    refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#999" colors={['#999']} />}
+                >
                     {/* Section: NEW */}
                     {newNotifications.length > 0 && (
                         <View style={styles.section}>
-                            <Text style={styles.sectionTitle}>New</Text>
+                            <View style={styles.sectionHeader}>
+                                <Text style={styles.sectionTitle}>New</Text>
+                                <TouchableOpacity
+                                    onPress={() => markAllAsRead()}
+                                    disabled={isMarkingAll}
+                                    activeOpacity={0.5}
+                                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                                    accessibilityRole="button"
+                                >
+                                    <Text style={styles.markAllText}>Mark all as read</Text>
+                                </TouchableOpacity>
+                            </View>
                             {newNotifications.map(item => (
                                 <NotificationItem key={item.notification.id} item={item} />
                             ))}
@@ -263,6 +279,17 @@ const styles = StyleSheet.create({
     },
     section: {
         marginTop: 24,
+    },
+    sectionHeader: {
+        flexDirection: 'row',
+        alignItems: 'baseline',
+        justifyContent: 'space-between',
+        paddingRight: 24,
+    },
+    markAllText: {
+        fontSize: 13,
+        fontWeight: '600',
+        color: '#007AFF',
     },
     sectionTitle: {
         fontSize: 16,
@@ -342,35 +369,6 @@ const styles = StyleSheet.create({
         fontSize: 12,
         color: '#8E8E93',
         marginTop: 4,
-    },
-
-    // Actions (Buttons)
-    actionsRow: {
-        flexDirection: 'row',
-        marginTop: 10,
-        gap: 8,
-    },
-    acceptBtn: {
-        backgroundColor: '#000',
-        paddingHorizontal: 16,
-        paddingVertical: 6,
-        borderRadius: 14,
-    },
-    acceptText: {
-        color: '#FFF',
-        fontSize: 13,
-        fontWeight: '600',
-    },
-    declineBtn: {
-        backgroundColor: '#F2F2F7',
-        paddingHorizontal: 16,
-        paddingVertical: 6,
-        borderRadius: 14,
-    },
-    declineText: {
-        color: '#000',
-        fontSize: 13,
-        fontWeight: '600',
     },
 
     // Right (Thumbnail)

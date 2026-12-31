@@ -1,7 +1,7 @@
 // src/api/users/user.routes.ts
 import { Router } from 'express';
 import { isAuthenticated } from '../../middleware/auth.middleware.js';
-import { deleteAccountRateLimit } from '../../middleware/authRateLimit.middleware.js';
+import { authRateLimit } from '../../middleware/authRateLimit.middleware.js';
 import { addDeviceToken, deleteMyAccount, removeDeviceToken, getMyProfile, requestAvatarUpload, updateMyProfile, searchUsers } from './users.controller.js';
 
 const router = Router();
@@ -36,7 +36,7 @@ router.put('/me', isAuthenticated, updateMyProfile);
  * @body password - The user's current password
  * @access Private
  */
-router.delete('/me', isAuthenticated, deleteAccountRateLimit, deleteMyAccount);
+router.delete('/me', isAuthenticated, authRateLimit('delete-account'), deleteMyAccount);
 
 /**
  * @route POST /api/v1/users/me/devices

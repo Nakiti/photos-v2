@@ -4,7 +4,7 @@ export const getNotificationsSchema = z.object({
   query: z.object({
     limit: z.coerce.number().int().positive().max(100).optional().default(20),
     offset: z.coerce.number().int().nonnegative().optional().default(0),
-    isRead: z.coerce.boolean().optional(),
+    isRead: z.enum(['true', 'false']).transform((value) => value === 'true').optional(),
   }),
 });
 
