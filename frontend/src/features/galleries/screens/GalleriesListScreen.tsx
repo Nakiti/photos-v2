@@ -67,23 +67,26 @@ const GalleriesListScreen = () => {
 
   const keyExtractor = useCallback((item: Gallery) => item.id, []);
 
+  const searchTerm = debouncedQuery.trim();
   const ListEmptyComponent = useCallback(() => (
     <View style={styles.emptyContainer}>
       <View style={styles.emptyIconWrap}>
-        <Ionicons name="albums-outline" size={28} color="#CCCCCC" />
+        <Ionicons name={searchTerm ? 'search-outline' : 'albums-outline'} size={28} color="#CCCCCC" />
       </View>
-      <Text style={styles.emptyTitle}>No galleries</Text>
+      <Text style={styles.emptyTitle}>{searchTerm ? 'No results' : 'No galleries'}</Text>
       <Text style={styles.emptySubtext}>
-        {query.length > 0
-          ? "Try a different search term."
+        {searchTerm
+          ? `No galleries match “${searchTerm}”.`
           : "Tap + to create your first gallery."}
       </Text>
     </View>
-  ), [query]);
+  ), [searchTerm]);
 
   return (
     <View style={styles.container}>
       <GalleriesHeader />
+      {/* Outside the list, so it keeps focus when the results change */}
+      <SearchBar value={query} onChangeText={setQuery} placeholder="Search galleries" />
       <FlatList
         data={galleries}
         keyExtractor={keyExtractor}
@@ -99,6 +102,8 @@ const GalleriesListScreen = () => {
         ListEmptyComponent={ListEmptyComponent}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
       />
     </View>
   );

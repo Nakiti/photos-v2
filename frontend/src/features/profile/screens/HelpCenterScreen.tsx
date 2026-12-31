@@ -19,27 +19,31 @@ if (Platform.OS === 'android') {
 const FAQ_ITEMS = [
   {
     q: 'How do I create a gallery?',
-    a: 'Tap the + button on the Groups tab to create a new gallery. You can set a name, cover photo, and invite members.',
+    a: 'Tap + on the Galleries tab, or open a group and tap Create to add a gallery to it.',
   },
   {
     q: 'How do I invite someone to a gallery?',
-    a: 'Open the gallery, tap the Members option, then tap Add Members to search for and invite people.',
+    a: 'Open the gallery details and tap Share. People can join with the link, the QR code or the join code. If you are allowed to add members, you can also add people from the gallery’s Members screen.',
   },
   {
-    q: 'Can I control who can add photos?',
-    a: 'Yes. Gallery admins can configure post permissions under the gallery settings to restrict who can upload.',
+    q: 'How do I join a gallery or group?',
+    a: 'Open an invite link, or tap the scan button on the Galleries or Groups tab to scan a QR code or enter a join code.',
   },
   {
-    q: 'How do I sync photos across devices?',
-    a: 'Photos sync automatically when connected to the internet. You can configure cellular sync and background sync under Settings → Sync & Data Usage.',
+    q: 'Who can add photos, add members or delete photos?',
+    a: 'Every member can upload photos. The gallery owner chooses who can add members and who can delete photos in the gallery details.',
+  },
+  {
+    q: 'When do my photos upload?',
+    a: 'Photos upload while the app is open. By default they wait for Wi-Fi. To use mobile data too, turn on Sync over Cellular in Profile → Sync & Data Usage.',
+  },
+  {
+    q: 'Why are my photos not uploading?',
+    a: 'Keep the app open and check your connection. If you are on mobile data, the gallery tells you when photos are waiting for Wi-Fi and lets you upload them on cellular. Failed uploads are retried automatically.',
   },
   {
     q: 'How do I delete a gallery?',
     a: 'Open the gallery details and scroll to the Admin section. Only the gallery owner can delete a gallery.',
-  },
-  {
-    q: 'Why are my photos not uploading?',
-    a: 'Check your internet connection. Photos will queue and retry automatically when connectivity is restored. You can also check upload status in the gallery.',
   },
 ];
 

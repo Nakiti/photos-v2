@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useImagePicker } from '../../../hooks/useImagePicker';
 import ImagesDisplay from '../components/ImagesDisplay';
 import GalleryBottomBar from '../components/GalleryBottomBar';
+import CellularUploadNotice from '../components/CellularUploadNotice';
 import GalleryHeader from '../components/GalleryHeader';
 import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useGallery } from '../../../hooks/useGalleryData';
@@ -46,7 +47,7 @@ const GalleryScreen = () => {
   const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
   const [selectedUploaderId, setSelectedUploaderId] = useState<string | null>(null);
   const likedOnly = selectedTagId === '__liked__';
-  const { gallery, photos, isSyncing } = useGallery(galleryId, {
+  const { gallery, photos, isLoading, isSyncing } = useGallery(galleryId, {
     tagId: likedOnly ? null : selectedTagId,
     uploaderId: selectedUploaderId,
     likedOnly,
@@ -217,7 +218,7 @@ const GalleryScreen = () => {
           <View style={styles.emptyIconCircle}>
             <Ionicons name="images" size={40} color="#666" />
           </View>
-          <Text style={styles.emptyTitle}>Empty Gallery</Text>
+          <Text style={styles.emptyTitle}>{isLoading ? 'Loading photos…' : 'Empty Gallery'}</Text>
           <Text style={styles.emptySubtext}>
             Use the controls below to add your first photo.
           </Text>
@@ -240,6 +241,8 @@ const GalleryScreen = () => {
         onTitlePress={handlePressHeader}
         onBackPress={handleBackPress}
       />
+
+      <CellularUploadNotice galleryId={galleryId} top={headerHeight} />
 
       {/* Bottom bar overlays the content */}
       <GalleryBottomBar
